@@ -1,0 +1,49 @@
+# Hardware shop system
+
+## Current status
+
+This is an incomplete foundation, **not a production-ready business system**. Do not use it to record real transactions until its database security and financial behavior have been independently tested and the missing workflows have been implemented.
+
+The existing application connects to Supabase for its setup, dashboard, retail sales, catalog, stock visibility, customers and debt repayments. The POS can submit multiple externally received collections in one sale; the remainder is customer credit. It does not process payments.
+
+Wholesale sales are not offered in the POS: the existing sale function uses retail prices only. Offline sales, stock allocations and synchronization are not implemented. Purchasing, transfers, stocktakes, approval workflows, daily sessions, reports, notifications, automated email, printing and many other requested features are also incomplete.
+
+The existing sale function does not verify the displayed price snapshot against the price used at commit, and retry handling for interrupted transactions requires further work and concurrency testing. Check sales history before retrying an unconfirmed sale. Financial journals, inventory costing, access policies, bootstrap and the existing database functions require comprehensive database and security testing before any deployment.
+
+The current product delete function can permanently remove stock-movement records for products without sales or purchases. Do not delete products with stock history until that behavior is corrected and tested. Password-reset emails can be sent, but a password-update screen is not implemented.
+
+## Database setup
+
+The app uses Supabase only; if its configuration is missing it displays a setup notice instead of loading sample data. The old demo backend remains only as a test fixture and is not imported by the app. Existing browser-local demo data is no longer accessed by the app; clearing the site's browser storage removes it.
+
+For a real Supabase project, also apply `supabase/migrations/20261203000000_signup_suppliers_alerts.sql` (operator sign-up and approval, suppliers and purchases, stock thresholds, product creation for both roles). Sign-up must be enabled in Auth settings.
+
+Also apply `supabase/migrations/20261204000000_product_maintenance.sql` for product maintenance: the Owner can raise or
+lower prices (old prices are kept as history) and delete products (products with sales or purchases are archived and can
+be restored); the Owner and branch operators can update stock for their branch with a required reason.
+
+## Local configuration
+
+Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in `.env` or `.env.local` (copy `.env.example` if needed). The older `VITE_SUPABASE_ANON_KEY` is also supported. Restart the Vite server after changing environment variables. Never put a service-role key or email credential in a frontend environment variable.
+
+Install dependencies using the project lockfile, then run `npm run dev`. Run `npx tsc --noEmit`, `npm test` and `npm run build` for frontend validation. These checks do not replace database, RLS, concurrency, offline or end-to-end testing.
+
+## Create the first Owner
+
+Use an isolated, new Supabase project for testing. Apply all three files in `supabase/migrations/` in filename order using Supabase migration tooling; review the migration status first rather than applying them twice. Do not reset a database containing data.
+
+1. In Supabase Auth settings, disable public signups temporarily. The bootstrap function only permits setup when the authenticated Owner is the sole Auth user and no organization exists. Do not make the app publicly available during this step.
+2. In **Authentication → Users**, add the Owner with their email. Let the Owner set a strong password securely; do not put it in source code or share it in chat. Verify the account is confirmed as required by your Auth settings.
+3. Sign in as that account, open `/setup`, and enter the real business name and three branch names. Complete setup before creating any other Auth users.
+4. If operator registration is needed, enable signup afterward. New operators register in the app and require Owner approval. If there are already Auth users or an organization, do not delete them to force setup; investigate the existing project first.
+
+## Vercel and Supabase
+
+This app is not production-ready; use a Preview deployment and test data only.
+
+1. Import the project into Vercel, using the project root and the **Vite** framework preset. Select Node.js 22.x in the project settings. Vercel uses the existing pnpm lockfile, `vite build`, and the `dist` output directory.
+2. In Vercel **Settings → Environment Variables**, select **Preview** and add `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` for the isolated test project. The local `.env` file is ignored by Git and is not automatically configured in Vercel. Vite exposes `VITE_` variables in browser code: use only the public publishable key, never a service-role key.
+3. In Supabase **Authentication → URL Configuration**, set the Site URL to the intended app URL and allow the necessary local and preview redirect URLs. Keep the allowlist as narrow as practical. Set up the database and Owner as described above before enabling operator registration.
+4. Deploy a Preview, then open and refresh `/login`, `/register`, and `/products` directly to check routing. Sign in, test catalog and stock operations with test data, and inspect build and browser errors. Verify auth, database access and row-level security separately.
+
+Environment changes apply to new deployments; redeploy after changing them. Do not use a production Supabase database for preview testing. `vercel.json` directs client-side routes to the Vite entry page.
