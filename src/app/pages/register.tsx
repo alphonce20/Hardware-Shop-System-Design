@@ -44,7 +44,14 @@ export function RegisterPage() {
     });
     setBusy(false);
     if (signUpError) {
-      setError(signUpError.message.toLowerCase().includes("registered") ? "An account with this email already exists. Sign in instead." : "Registration failed. Check your details and try again.");
+      const msg = signUpError.message.toLowerCase();
+      setError(
+        signUpError.status === 429 || msg.includes("rate limit")
+          ? "Too many signup attempts. Please wait a few minutes and try again."
+          : msg.includes("registered")
+            ? "An account with this email already exists. Sign in instead."
+            : `Registration failed: ${signUpError.message}`,
+      );
       return;
     }
     // With an immediate session the auth listener routes to the approval screen; otherwise confirm the email first.
