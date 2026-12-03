@@ -308,7 +308,7 @@ function LoginPage() {
     const { error: signInError } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
     setBusy(false);
     if (signInError) {
-      setError("Sign-in failed. Check your details or ask the Owner to reset your access.");
+      setError(`Sign-in failed: ${signInError.message}`);
       return;
     }
     window.location.assign("/");
