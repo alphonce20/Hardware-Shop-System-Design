@@ -1,0 +1,4 @@
+project_id = "hardware-shop"
+
+[auth]
+enable_signup = true

@@ -1,0 +1,10 @@
+{
+  "description": "A hardware shop management system for owners and branch operators to manage sales, inventory, customer debt, purchasing, expenses, and branch performance.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}

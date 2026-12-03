@@ -1,0 +1,114 @@
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Plus, Users, WalletCards, X } from "lucide-react";
+import type { CustomerDebtRecord, CustomerRecord, SettlementMethod } from "../../lib/database.types";
+import { formatTzs, parseTzsInput } from "../../lib/money";
+import { supabase } from "../../lib/supabase";
+import { EmptyState, PageIntro, QueryError, publicError } from "../shared";
+import { useWorkspace } from "../workspace-context";
+
+export function CustomersPage() {
+  const { profile, branches, selectedBranchId } = useWorkspace();
+  const queryClient = useQueryClient();
+  const [showForm, setShowForm] = useState(false);
+  const [fullName, setFullName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
+  const [repayment, setRepayment] = useState<{ id: string; name: string } | null>(null);
+  const [repaymentAmount, setRepaymentAmount] = useState("");
+  const [repaymentMethod, setRepaymentMethod] = useState<SettlementMethod>("cash");
+  const [error, setError] = useState<string | null>(null);
+  const customersQuery = useQuery({
+    queryKey: ["customers"],
+    queryFn: async () => {
+      if (!supabase) return [];
+      const { data, error } = await supabase.from("customers").select("id, organization_id, full_name, phone_normalized, email, address, customer_type, is_active, created_by, created_at").eq("is_active", true).order("full_name");
+      if (error) throw error;
+      return data as CustomerRecord[];
+    },
+  });
+  const debtsQuery = useQuery({
+    queryKey: ["customer-debts"],
+    queryFn: async () => {
+      if (!supabase) return [];
+      const { data, error } = await supabase.from("customer_debts").select("id, organization_id, customer_id, branch_id, sale_id, original_amount, outstanding_amount, due_date, created_at").gt("outstanding_amount", 0).order("created_at");
+      if (error) throw error;
+      return data as CustomerDebtRecord[];
+    },
+  });
+  const refresh = async () => Promise.all([
+    queryClient.invalidateQueries({ queryKey: ["customers"] }),
+    queryClient.invalidateQueries({ queryKey: ["customer-debts"] }),
+    queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+  ]);
+  const createCustomer = useMutation({
+    mutationFn: async () => {
+      if (!supabase) throw new Error("Backend unavailable");
+      const { error: createError } = await supabase.rpc("register_customer", { p_full_name: fullName.trim(), p_phone: phone.trim() || null, p_email: email.trim() || null });
+      if (createError) throw createError;
+    },
+    onSuccess: async () => { setShowForm(false); setFullName(""); setPhone(""); setEmail(""); setError(null); await refresh(); },
+    onError: (reason) => setError(publicError(reason, "Customer could not be registered. Check the phone number and try again.")),
+  });
+  const recordRepayment = useMutation({
+    mutationFn: async () => {
+      if (!supabase || !repayment) throw new Error("Select a customer.");
+      const amount = parseTzsInput(repaymentAmount);
+      if (!amount || Number(amount) <= 0) throw new Error("Enter a valid repayment amount.");
+      const { error: repaymentError } = await supabase.rpc("record_debt_repayment", {
+        p_customer_id: repayment.id,
+        p_branch_id: profile.role === "owner" ? selectedBranchId ?? branches[0]?.id ?? null : profile.branch_id,
+        p_amount: Number(amount),
+        p_method: repaymentMethod,
+        p_client_transaction_id: crypto.randomUUID(),
+      });
+      if (repaymentError) throw repaymentError;
+    },
+    onSuccess: async () => { setRepayment(null); setRepaymentAmount(""); setError(null); await refresh(); },
+    onError: (reason) => setError(publicError(reason, "Repayment was not recorded. No funds were moved.")),
+  });
+  const customers = customersQuery.data ?? [];
+  const debts = debtsQuery.data ?? [];
+  const debtTotals = debts.reduce((totals, debt) => {
+    totals.set(debt.customer_id, (totals.get(debt.customer_id) ?? 0) + Number(debt.outstanding_amount));
+    return totals;
+  }, new Map<string, number>());
+
+  return (
+    <>
+      <PageIntro eyebrow="SHARED CUSTOMER LEDGER" title="Customers & Madeni" description="Debt is shared across branches. Repayments are recorded after external receipt and allocated to the oldest outstanding debt."
+        actions={<button className="button button--primary" onClick={() => setShowForm((open) => !open)}><Plus size={17} /> Register customer</button>} />
+      {error && <QueryError message={error} />}
+      {(customersQuery.isError || debtsQuery.isError) && <QueryError />}
+      {showForm && <form className="surface-card inline-form" onSubmit={(event) => { event.preventDefault(); createCustomer.mutate(); }}>
+        <div className="surface-heading"><div><h2>New customer</h2><p>Phone numbers are normalized for duplicate detection.</p></div><button type="button" className="icon-button" onClick={() => setShowForm(false)} aria-label="Close"><X size={17} /></button></div>
+        <div className="form-grid"><label className="field"><span>Full name</span><input required value={fullName} onChange={(event) => setFullName(event.target.value)} /></label>
+          <label className="field"><span>Phone number</span><input inputMode="tel" placeholder="+255…" value={phone} onChange={(event) => setPhone(event.target.value)} /></label>
+          <label className="field"><span>Email (optional)</span><input type="email" value={email} onChange={(event) => setEmail(event.target.value)} /></label></div>
+        <button className="button button--primary" disabled={createCustomer.isPending}>{createCustomer.isPending ? "Saving…" : "Save customer"}</button>
+      </form>}
+      {repayment && <div className="modal-backdrop" role="presentation" onClick={() => { setRepayment(null); }}>
+        <section className="dialog-card" role="dialog" aria-modal="true" aria-labelledby="dialog-title" onClick={(event) => event.stopPropagation()}>
+          <button className="dialog-close icon-button" onClick={() => { setRepayment(null); }} aria-label="Close"><X size={17} /></button>
+          <>
+            <span className="dialog-icon"><WalletCards size={21} /></span><h2 id="dialog-title">Record debt repayment</h2><p>{repayment.name} · This records money received externally. It does not initiate a payment.</p>
+            <label className="field"><span>Amount received (TZS)</span><input autoFocus type="number" min="0.01" step="0.01" value={repaymentAmount} onChange={(event) => setRepaymentAmount(event.target.value)} required /></label>
+            <label className="field"><span>Receiving method</span><select value={repaymentMethod} onChange={(event) => setRepaymentMethod(event.target.value as SettlementMethod)}><option value="cash">Cash</option><option value="bank_transfer">Bank transfer</option><option value="mpesa">M-Pesa</option><option value="mixx_by_yas">Mixx by Yas</option><option value="airtel_money">Airtel Money</option><option value="halopesa">HaloPesa</option><option value="other">Other</option></select></label>
+            <button className="button button--primary button--wide" disabled={recordRepayment.isPending} onClick={() => recordRepayment.mutate()}>{recordRepayment.isPending ? "Recording…" : "Record repayment"}</button>
+          </>
+        </section>
+      </div>}
+      <section className="surface-card table-card">
+        <div className="surface-heading"><div><h2>Customer accounts</h2><p>Madeni balances are shared across all branches.</p></div><span className="record-count">{customers.length} customers</span></div>
+        {customersQuery.isPending || debtsQuery.isPending ? <div className="skeleton table-skeleton" /> : customers.length ? (
+          <div className="table-scroll"><table><thead><tr><th>Customer</th><th>Phone</th><th>Outstanding</th><th>Action</th></tr></thead><tbody>
+            {customers.map((customer) => <tr key={customer.id}><td><strong>{customer.full_name}</strong></td><td>{customer.phone_normalized ?? "—"}</td>
+              <td>{formatTzs(debtTotals.get(customer.id) ?? 0)}</td>
+              <td>{(debtTotals.get(customer.id) ?? 0) > 0 ? <button className="table-link" onClick={() => setRepayment({ id: customer.id, name: customer.full_name })}>Record repayment</button> : <span className="muted">No debt</span>}</td>
+            </tr>)}
+          </tbody></table></div>
+        ) : <EmptyState icon={Users} title="No customer accounts" detail="Register a customer to create a shared profile or record a credit sale." />}
+      </section>
+    </>
+  );
+}
