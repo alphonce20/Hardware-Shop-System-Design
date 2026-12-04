@@ -16,11 +16,23 @@ The current product delete function can permanently remove stock-movement record
 
 The app uses Supabase only; if its configuration is missing it displays a setup notice instead of loading sample data. The old demo backend remains only as a test fixture and is not imported by the app. Existing browser-local demo data is no longer accessed by the app; clearing the site's browser storage removes it.
 
-For a real Supabase project, also apply `supabase/migrations/20261203000000_signup_suppliers_alerts.sql` (operator sign-up and approval, suppliers and purchases, stock thresholds, product creation for both roles). Sign-up must be enabled in Auth settings.
+The database schema is provided by the five ordered files in `supabase/migrations/`:
 
-Also apply `supabase/migrations/20261204000000_product_maintenance.sql` for product maintenance: the Owner can raise or
-lower prices (old prices are kept as history) and delete products (products with sales or purchases are archived and can
-be restored); the Owner and branch operators can update stock for their branch with a required reason.
+1. `20261202000000_foundation.sql` — core organization, product, inventory, and sales schema.
+2. `20261203000000_signup_suppliers_alerts.sql` — operator sign-up and approval, suppliers and purchases, stock thresholds, and product creation.
+3. `20261204000000_product_maintenance.sql` — product price history, archive/restore, and reason-required stock updates.
+4. `20261205000000_multi_owner_warehouse.sql` — shared workspaces, memberships, and warehouse stock transfers.
+5. `20261206000000_owner_invites_email_product_warehouse.sql` — email-based Owner invitations and warehouse-first product creation.
+
+Supabase's SQL Editor does not automatically discover local migration files. Use the Supabase CLI from the repository root so it reads `supabase/migrations/`. After installing the CLI and authenticating, link the project and check migration status before applying pending migrations:
+
+```sh
+npx supabase link --project-ref <PROJECT_REF>
+npx supabase migration list --linked
+npx supabase db push
+```
+
+Get the project ref from the Supabase project URL or dashboard. If a migration is missing from the list, confirm the CLI is running from the repository root and that the file is in `supabase/migrations/`. Do not reset a database containing data. Sign-up must be enabled in Auth settings when operator registration is needed.
 
 ## Local configuration
 
@@ -30,7 +42,7 @@ Install dependencies using the project lockfile, then run `npm run dev`. Run `np
 
 ## Create the first Owner
 
-Use an isolated, new Supabase project for testing. Apply all three files in `supabase/migrations/` in filename order using Supabase migration tooling; review the migration status first rather than applying them twice. Do not reset a database containing data.
+Use an isolated, new Supabase project for testing. From the repository root, link the project, review migration status, and push the five migration files in filename order as described above. Do not reset a database containing data.
 
 1. In Supabase Auth settings, disable public signups temporarily. The bootstrap function only permits setup when the authenticated Owner is the sole Auth user and no organization exists. Do not make the app publicly available during this step.
 2. In **Authentication → Users**, add the Owner with their email. Let the Owner set a strong password securely; do not put it in source code or share it in chat. Verify the account is confirmed as required by your Auth settings.
