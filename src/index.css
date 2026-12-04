@@ -581,3 +581,39 @@ body:has(.workspace-shell) .floating-prefs { display: none; }
 [data-theme="dark"] :is(.lang-toggle, .theme-toggle):hover { background: #1a2622; }
 [data-theme="dark"] .floating-prefs { background: rgba(21,32,28,.94); }
 .inline-input { width: 90px; min-height: 32px; padding: 0 8px; border: 1px solid #d5ddd8; border-radius: 6px; font: inherit; }
+
+.password-control { position: relative; display: block; }
+.password-control input { padding-right: 42px; }
+.password-control button { position: absolute; right: 8px; top: 50%; width: 30px; height: 30px; transform: translateY(-50%); display: grid; place-items: center; border: 0; background: transparent; color: #718078; }
+.remember-row { display: flex; align-items: center; gap: 8px; margin: 4px 0 10px; color: #66756f; font-size: 11px; }
+.remember-row input { accent-color: var(--green); }
+
+.inventory-summary-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
+.inventory-summary-card { min-width: 0; padding: 15px 16px; border: 1px solid var(--line); border-radius: 10px; background: white; }
+.inventory-summary-card small, .inventory-summary-card strong, .inventory-summary-card span { display: block; }
+.inventory-summary-card small { color: #7c8983; font-size: 9px; text-transform: uppercase; letter-spacing: .7px; }
+.inventory-summary-card strong { margin: 7px 0 4px; font-size: 19px; }
+.inventory-summary-card span { color: #87958f; font-size: 10px; }
+.consolidated-inventory-table td small { display: block; color: #87958f; margin-top: 3px; }
+.distribution-card { margin-top: 12px; }
+.distribution-grid { display: grid; grid-template-columns: 320px 1fr; gap: 18px; padding: 6px 16px 16px; }
+.distribution-grid .field { margin-bottom: 9px; }
+.distribution-controls { display: flex; gap: 8px; margin-top: 12px; }
+.distribution-results { display: grid; grid-template-columns: repeat(3, minmax(120px, 1fr)); gap: 9px; }
+.distribution-results > div { min-height: 82px; display: flex; flex-direction: column; justify-content: center; padding: 12px; border: 1px solid #e5ebe8; border-radius: 8px; background: #f8faf9; }
+.distribution-results span { color: #7d8a84; font-size: 9px; }
+.distribution-results strong { margin: 5px 0 2px; font-size: 20px; }
+.distribution-results small { color: #7d8a84; font-size: 9px; }
+.distribution-results .distribution-total { grid-column: span 2; background: #edf6f1; border-color: #d5e8dc; }
+
+@media (max-width: 1100px) {
+  .inventory-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .distribution-grid { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 540px) {
+  .inventory-summary-grid { grid-template-columns: 1fr; }
+  .distribution-results { grid-template-columns: repeat(2, minmax(100px, 1fr)); }
+  .distribution-results .distribution-total { grid-column: span 2; }
+  .distribution-controls { flex-direction: column; }
+}

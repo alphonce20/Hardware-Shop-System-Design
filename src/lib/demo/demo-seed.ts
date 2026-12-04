@@ -119,9 +119,9 @@ export function createSeedState(now = Date.now()): DemoState {
     { id: "loc-warehouse", branchId: null, name: "Central warehouse", type: "warehouse" as const },
   ];
   const profiles: DemoState["profiles"] = [
-    { id: "user-owner", email: "owner@demo.test", organization_id: DEMO_ORG_ID, full_name: "Amina Mushi", phone: "+255700000001", role: "owner", branch_id: null, is_active: true, approval_status: "approved" },
-    { id: "user-operator", email: "operator@demo.test", organization_id: DEMO_ORG_ID, full_name: "Hassan Selemani", phone: "+255700000002", role: "branch_operator", branch_id: branches[0].id, is_active: true, approval_status: "approved" },
-    { id: "user-pending", email: "grace@demo.test", organization_id: DEMO_ORG_ID, full_name: "Grace Temba", phone: "+255700000003", role: "branch_operator", branch_id: branches[1].id, is_active: false, approval_status: "pending" },
+    { id: "user-owner", email: "owner@demo.test", username: "amina.owner", normalized_username: "aminaowner", organization_id: DEMO_ORG_ID, full_name: "Amina Mushi", phone: "+255700000001", role: "owner", branch_id: null, is_active: true, approval_status: "approved" },
+    { id: "user-operator", email: "operator@demo.test", username: "hassan.operator", normalized_username: "hassanoperator", organization_id: DEMO_ORG_ID, full_name: "Hassan Selemani", phone: "+255700000002", role: "branch_operator", branch_id: branches[0].id, is_active: true, approval_status: "approved" },
+    { id: "user-pending", email: "grace@demo.test", username: "grace.temba", normalized_username: "gracetemba", organization_id: DEMO_ORG_ID, full_name: "Grace Temba", phone: "+255700000003", role: "branch_operator", branch_id: branches[1].id, is_active: false, approval_status: "pending" },
   ];
 
   const stock: Record<string, number> = {};

@@ -7,6 +7,7 @@ import { Brand } from "../shared";
 
 export function RegisterPage() {
   const [fullName, setFullName] = useState("");
+  const [username, setUsername] = useState("");
   const [phone, setPhone] = useState("");
   const [branchId, setBranchId] = useState("");
   const [email, setEmail] = useState("");
@@ -37,11 +38,24 @@ export function RegisterPage() {
     }
     setBusy(true);
     setError(null);
-    const { data, error: signUpError } = await supabase.auth.signUp({
-      email: email.trim(),
-      password,
-      options: { data: { signup_role: "branch_operator", requested_branch_id: branchId, full_name: fullName.trim(), phone: phone.trim() } },
-    });
+    const normalizedUsername = username.trim().toLowerCase().replace(/[^a-z0-9._-]/g, "");
+    if (normalizedUsername.length < 3) {
+      setBusy(false);
+      setError("Use a username with at least 3 letters or numbers.");
+      return;
+    }
+    const authPayload = email.trim()
+      ? supabase.auth.signUp({
+          email: email.trim(),
+          password,
+          options: { data: { signup_role: "branch_operator", requested_branch_id: branchId, full_name: fullName.trim(), username: normalizedUsername, phone: phone.trim() } },
+        })
+      : supabase.auth.signUp({
+          phone: phone.trim(),
+          password,
+          options: { data: { signup_role: "branch_operator", requested_branch_id: branchId, full_name: fullName.trim(), username: normalizedUsername, phone: phone.trim() } },
+        });
+    const { data, error: signUpError } = await authPayload;
     setBusy(false);
     if (signUpError) {
       const msg = signUpError.message.toLowerCase();
@@ -74,6 +88,7 @@ export function RegisterPage() {
           <>
             <div className="form-grid">
               <label className="field"><span>Full name</span><input required minLength={2} value={fullName} onChange={(event) => setFullName(event.target.value)} /></label>
+              <label className="field"><span>Username</span><input required minLength={3} autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} /></label>
               <label className="field"><span>Phone number</span><input inputMode="tel" placeholder="+255…" required value={phone} onChange={(event) => setPhone(event.target.value)} /></label>
               <label className="field"><span>Branch</span>
                 <select required value={branchId} onChange={(event) => setBranchId(event.target.value)}>
@@ -81,7 +96,7 @@ export function RegisterPage() {
                   {(branchesQuery.data ?? []).map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
                 </select>
               </label>
-              <label className="field"><span>Email address</span><input type="email" autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} /></label>
+              <label className="field"><span>Email address (optional)</span><input type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} /></label>
               <label className="field"><span>Password</span><input type="password" autoComplete="new-password" required value={password} onChange={(event) => setPassword(event.target.value)} /></label>
             </div>
             {error && <p className="form-error" role="alert">{error}</p>}

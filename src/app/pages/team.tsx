@@ -19,8 +19,7 @@ export function TeamPage() {
       if (!supabase) return [];
       const { data, error: queryError } = await supabase
         .from("profiles")
-        .select("id, organization_id, full_name, phone, role, branch_id, is_active, approval_status")
-        .eq("role", "branch_operator")
+        .select("id, organization_id, full_name, username, normalized_username, email, phone, role, branch_id, is_active, approval_status")
         .order("full_name");
       if (queryError) throw queryError;
       return data as Member[];
@@ -44,13 +43,13 @@ export function TeamPage() {
 
   return (
     <>
-      <PageIntro eyebrow="TEAM" title="Team & approvals" description="New branch operators register themselves, then wait here for your verification. Each branch can have one active operator." />
+      <PageIntro eyebrow="TEAM" title="Team & approvals" description="Owners share this company workspace. Branch operators belong to one assigned branch and wait for approval before access." />
       {error && <p className="form-error" role="alert">{error}</p>}
       {membersQuery.isError && <QueryError />}
       <section className="surface-card table-card">
-        <div className="surface-heading"><div><h2>Branch operators</h2><p>{members.filter((member) => member.approval_status === "pending").length} waiting for approval</p></div><span className="record-count">{members.length} operators</span></div>
+        <div className="surface-heading"><div><h2>Organization members</h2><p>{members.filter((member) => member.approval_status === "pending").length} waiting for approval</p></div><span className="record-count">{members.length} members</span></div>
         {membersQuery.isPending ? <div className="skeleton table-skeleton" /> : sorted.length ? (
-          <div className="table-scroll"><table><thead><tr><th>Name</th><th>Phone</th><th>Branch</th><th>Status</th><th>Action</th></tr></thead><tbody>
+          <div className="table-scroll"><table><thead><tr><th>Name</th><th>Username</th><th>Role</th><th>Phone / email</th><th>Branch</th><th>Status</th><th>Action</th></tr></thead><tbody>
             {sorted.map((member) => {
               const selected = choice[member.id] ?? member.branch_id ?? "";
               const status = member.approval_status === "approved" ? (member.is_active ? "Active" : "Deactivated") : member.approval_status === "pending" ? "Pending" : "Rejected";
@@ -60,7 +59,9 @@ export function TeamPage() {
               return (
                 <tr key={member.id}>
                   <td><strong>{member.full_name}</strong></td>
-                  <td>{member.phone ?? "—"}</td>
+                  <td>{member.username ?? member.normalized_username ?? "—"}</td>
+                  <td>{member.role === "owner" ? "Owner" : "Branch Operator"}</td>
+                  <td>{member.email ?? member.phone ?? "—"}</td>
                   <td>{needsBranch ? (
                     <select aria-label={`Branch for ${member.full_name}`} value={selected} onChange={(event) => setChoice((current) => ({ ...current, [member.id]: event.target.value }))}>
                       <option value="">Select…</option>

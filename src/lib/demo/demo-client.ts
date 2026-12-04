@@ -611,7 +611,20 @@ export function createDemoClient(storage: Storage = globalThis.localStorage ?? m
       const branch = state.branches.find((item) => item.id === meta.requested_branch_id && item.is_active);
       if (meta.signup_role !== "branch_operator" || !branch) return Promise.resolve({ data: { user: null, session: null }, error: { message: "Choose a branch to register for." } });
       const id = crypto.randomUUID();
-      state.profiles.push({ id, email: address, password, organization_id: "org-demo", full_name: (meta.full_name ?? "").trim(), phone: meta.phone?.trim() || null, role: "branch_operator", branch_id: branch.id, is_active: false, approval_status: "pending" });
+      state.profiles.push({
+        id,
+        email: address,
+        username: meta.username?.trim() || null,
+        normalized_username: meta.username?.trim().toLowerCase() || null,
+        password,
+        organization_id: "org-demo",
+        full_name: (meta.full_name ?? "").trim(),
+        phone: meta.phone?.trim() || null,
+        role: "branch_operator",
+        branch_id: branch.id,
+        is_active: false,
+        approval_status: "pending",
+      });
       save();
       storage.setItem(SESSION_KEY, id);
       notify("SIGNED_IN");

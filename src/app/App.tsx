@@ -14,6 +14,8 @@ import {
   ChevronDown,
   CircleDollarSign,
   ClipboardList,
+  Eye,
+  EyeOff,
   LogOut,
   Menu,
   PackagePlus,
@@ -136,7 +138,7 @@ function AuthProvider({ children }: { children: React.ReactNode }) {
     setProfileError(null);
     client
       .from("profiles")
-      .select("id, organization_id, full_name, phone, role, branch_id, is_active, approval_status")
+      .select("id, organization_id, full_name, username, normalized_username, email, phone, role, branch_id, is_active, approval_status")
       .eq("id", session.user.id)
       .maybeSingle()
       .then(({ data, error }) => {
@@ -293,8 +295,10 @@ function AccessError({ message }: { message: string }) {
 }
 
 function LoginPage() {
-  const [email, setEmail] = useState("");
+  const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [rememberMe, setRememberMe] = useState(true);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -302,25 +306,68 @@ function LoginPage() {
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!supabase) return;
+    const loginIdentifier = identifier.trim();
+    if (!loginIdentifier || !password) {
+      setError("Enter your email, username or phone number and password.");
+      return;
+    }
     setBusy(true);
     setError(null);
     setMessage(null);
-    const { error: signInError } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+    let authIdentifier = loginIdentifier;
+    let identifierType: "email" | "phone" = loginIdentifier.includes("@") ? "email" : "email";
+
+    if (!loginIdentifier.includes("@") && !loginIdentifier.startsWith("+")) {
+      const { data, error: resolveError } = await supabase.rpc("resolve_login_identifier", { p_identifier: loginIdentifier });
+      if (resolveError) {
+        setBusy(false);
+        setError("Sign-in could not be verified. Check your connection and try again.");
+        return;
+      }
+      const resolved = Array.isArray(data) ? data[0] : null;
+      if (!resolved) {
+        setBusy(false);
+        setError("The email, username or password is incorrect.");
+        return;
+      }
+      authIdentifier = String(resolved.identifier);
+      identifierType = resolved.identifier_type === "phone" ? "phone" : "email";
+    }
+
+    const authResult = identifierType === "phone"
+      ? await supabase.auth.signInWithPassword({ phone: authIdentifier, password })
+      : await supabase.auth.signInWithPassword({ email: authIdentifier, password });
+    const signInError = authResult.error;
     setBusy(false);
     if (signInError) {
-      setError(`Sign-in failed: ${signInError.message}`);
+      const msg = signInError.message.toLowerCase();
+      setError(signInError.status === 429 || msg.includes("rate limit")
+        ? "Too many sign-in attempts. Wait a few minutes before trying again."
+        : "The email, username or password is incorrect.");
       return;
     }
+    if (!rememberMe) localStorage.setItem("hardware-session-preference", "single-session");
+    else localStorage.removeItem("hardware-session-preference");
     window.location.assign("/");
   }
 
   async function sendReset() {
-    if (!supabase || !email.trim()) {
-      setError("Enter your account email first.");
+    if (!supabase || !identifier.trim()) {
+      setError("Enter your account email or username first.");
       return;
     }
     setError(null);
-    const { error: resetError } = await supabase.auth.resetPasswordForEmail(email.trim());
+    let resetEmail = identifier.trim();
+    if (!resetEmail.includes("@")) {
+      const { data } = await supabase.rpc("resolve_login_identifier", { p_identifier: resetEmail });
+      const resolved = Array.isArray(data) ? data[0] : null;
+      if (!resolved || resolved.identifier_type !== "email") {
+        setError("Ask the Owner or administrator to help recover this account.");
+        return;
+      }
+      resetEmail = String(resolved.identifier);
+    }
+    const { error: resetError } = await supabase.auth.resetPasswordForEmail(resetEmail);
     if (resetError) setError("Password reset could not be sent. Ask the Owner to reset your access.");
     else setMessage("If the account is eligible, password-reset instructions have been sent.");
   }
@@ -345,15 +392,21 @@ function LoginPage() {
         <form className="auth-card" onSubmit={(event) => void handleSubmit(event)}>
           <span className="eyebrow-label">SECURE WORKSPACE</span>
           <h2>Sign in</h2>
-          <p>Sign in with your account. New branch operators can register and wait for Owner approval.</p>
+          <p>Sign in with your email, username or registered phone number.</p>
           <label className="field">
-            <span>Email address</span>
-            <input autoComplete="username" type="email" required value={email} onChange={(event) => setEmail(event.target.value)} />
+            <span>Email, username or phone</span>
+            <input autoComplete="username" required value={identifier} onChange={(event) => setIdentifier(event.target.value)} />
           </label>
-          <label className="field">
+          <label className="field password-field">
             <span>Password</span>
-            <input autoComplete="current-password" type="password" required value={password} onChange={(event) => setPassword(event.target.value)} />
+            <span className="password-control">
+              <input autoComplete="current-password" type={showPassword ? "text" : "password"} required value={password} onChange={(event) => setPassword(event.target.value)} />
+              <button type="button" onClick={() => setShowPassword((visible) => !visible)} aria-label={showPassword ? "Hide password" : "Show password"}>
+                {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+              </button>
+            </span>
           </label>
+          <label className="remember-row"><input type="checkbox" checked={rememberMe} onChange={(event) => setRememberMe(event.target.checked)} /> Remember me on this device</label>
           {error && <p className="form-error" role="alert">{error}</p>}
           {message && <p className="form-success" role="status">{message}</p>}
           <button className="button button--primary button--wide" disabled={busy}>

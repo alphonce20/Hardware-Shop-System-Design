@@ -12,6 +12,9 @@ export interface Profile {
   id: string;
   organization_id: string;
   full_name: string;
+  username?: string | null;
+  normalized_username?: string | null;
+  email: string | null;
   phone: string | null;
   role: AppRole;
   branch_id: string | null;
@@ -212,6 +215,10 @@ export interface Database {
     };
     Views: Record<string, never>;
     Functions: {
+      resolve_login_identifier: {
+        Args: { p_identifier: string };
+        Returns: Array<{ identifier: string; identifier_type: "email" | "phone" }>;
+      };
       bootstrap_organization: {
         Args: { p_name: string; p_phone: string; p_branch_names: string[]; p_owner_name: string };
         Returns: string;
