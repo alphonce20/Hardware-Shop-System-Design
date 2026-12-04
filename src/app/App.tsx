@@ -449,9 +449,9 @@ function LoginPage() {
           <h1>Every branch,<br /><em>in control.</em></h1>
           <p>Sales, stock, customer accounts and daily branch operations in one secure workspace.</p>
           <div className="auth-points">
-            <span><Check size={16} /> Separate owner and branch access</span>
-            <span><Check size={16} /> TZS and East Africa business settings</span>
-            <span><Check size={16} /> No payment processing or credentials stored</span>
+            <span><Check size={16} /> Track hardware stock and spot low inventory</span>
+            <span><Check size={16} /> Record sales and monitor daily trade</span>
+            <span><Check size={16} /> Follow customer balances and repayments</span>
           </div>
         </div>
         <small className="auth-aside-footer">Made for Tanzanian hardware businesses</small>
