@@ -1,0 +1,126 @@
+{
+  "planHash": "2dbaaad81870a642c9cb4a783721ebea38cea2f22325e8cf5cd42b8a1ae72554",
+  "phase": "standalone",
+  "recordedAtUtc": "2026-12-02T23:46:47.2131583Z",
+  "retryCount": 0,
+  "resetBaseline": false,
+  "complete": true,
+  "result": {
+    "setupSucceeded": true,
+    "setupDurationMs": 0,
+    "setupFailureOutput": null,
+    "assertions": [
+      {
+        "name": "typescript-check",
+        "kind": "process",
+        "verificationMethod": "exit-code",
+        "passed": false,
+        "timedOut": false,
+        "skipped": false,
+        "skippedReason": null,
+        "exitCode": 1,
+        "outputSample": "No active Node.js version is configured. Run \u0060nvm install \u003Cversion\u003E\u0060 then \u0060nvm use \u003Cversion\u003E\u0060.\r\n",
+        "durationMs": 61
+      },
+      {
+        "name": "tests-pass",
+        "kind": "process",
+        "verificationMethod": "test-results",
+        "passed": false,
+        "timedOut": false,
+        "skipped": false,
+        "skippedReason": null,
+        "exitCode": 1,
+        "outputSample": "No active Node.js version is configured. Run \u0060nvm install \u003Cversion\u003E\u0060 then \u0060nvm use \u003Cversion\u003E\u0060.\r\n",
+        "durationMs": 58,
+        "testResults": {
+          "testFramework": "vitest",
+          "runnerDetectedFrom": "package_json",
+          "testsTotal": 0,
+          "testsPassed": 0,
+          "testsFailed": 0,
+          "testsSkipped": 0,
+          "parseFailed": true
+        }
+      },
+      {
+        "name": "production-build",
+        "kind": "process",
+        "verificationMethod": "exit-code",
+        "passed": false,
+        "timedOut": false,
+        "skipped": false,
+        "skippedReason": null,
+        "exitCode": 1,
+        "outputSample": "No active Node.js version is configured. Run \u0060nvm install \u003Cversion\u003E\u0060 then \u0060nvm use \u003Cversion\u003E\u0060.\r\n",
+        "durationMs": 90
+      },
+      {
+        "name": "login-route",
+        "kind": "http-probe",
+        "verificationMethod": "http-status",
+        "passed": true,
+        "timedOut": false,
+        "skipped": false,
+        "skippedReason": null,
+        "exitCode": null,
+        "outputSample": "HTTP 200\n\u003C!doctype html\u003E\n\u003Chtml lang=\u0022en\u0022\u003E\n  \u003Chead\u003E\n    \u003Cscript type=\u0022module\u0022\u003Eimport { injectIntoGlobalHook } from \u0022/@react-refresh\u0022;\ninjectIntoGlobalHook(window);\nwindow.$RefreshReg$ = () =\u003E {};\nwindow.$RefreshSig$ = () =\u003E (type) =\u003E type;\u003C/script\u003E\n\n    \u003Cscript type=\u0022module\u0022 src=\u0022/@vite/client\u0022\u003E\u003C/script\u003E\n\n    \u003Cscript\u003Ewindow[\u0022__FIGMA_HTML_SERVED_AT__\u0022] = 1796255207207\u003C/script\u003E\n\n    \n    \u003Cmeta charset=\u0022UTF-8\u0022 /\u003E\n    \u003Cmeta name=\u0022viewport\u0022 content=\u0022width=device-width, initial-scale=1.0\u0022 /\u003E\n    \u003Ctitle\u003EHardware Shop System\u003C/title\u003E\n    \n    \u003Cmeta name=\u0022description\u0022 content=\u0022A hardware shop management system for owners and branch operators to manage sales, inventory, customer debt, purchasing, expenses, and branch performance.\u0022\u003E\n    \u003Cmeta name=\u0022robots\u0022 content=\u0022noindex, nofollow\u0022\u003E\n    \u003Clink rel=\u0022icon\u0022 href=\u0022/favicon.png\u0022\u003E\n    \u003Cmeta property=\u0022og:title\u0022 content=\u0022Figma Make App\u0022\u003E\n    \u003Cmeta property=\u0022og:description\u0022 content=\u0022A hardware shop management system for owners and branch operators to manage sales, inventory, customer debt, purchasing, expenses, and branch performance.\u0022\u003E\n    \u003Cscript type=\u0022module\u0022 src=\u0022/index.html?html-proxy\u0026index=0.js\u0022\u003E\u003C/script\u003E\n  \u003C/head\u003E\n  \u003Cbody\u003E\n    \n    \u003Cdiv id=\u0022root\u0022\u003E\u003C/div\u003E\n    \u003Cscript type=\u0022module\u0022 src=\u0022/src/main.tsx?t=1796255206848\u0022\u003E\u003C/script\u003E\n    \n  \u003C/body\u003E\n\u003C/html\u003E\n\n--- server output ---\nNo active Node.js version is configured. Run \u0060nvm install \u003Cversion\u003E\u0060 then \u0060nvm use \u003Cversion\u003E\u0060.\r\n",
+        "durationMs": 156
+      }
+    ],
+    "executions": [
+      {
+        "source": "typescript-check",
+        "resolvedExecutable": "C:\\Users\\USER\\AppData\\Local\\Author Software\\nvm\\.nodejs\\node.EXE",
+        "args": [
+          "node_modules\\typescript\\bin\\tsc",
+          "--noEmit"
+        ],
+        "cwd": "C:\\Users\\USER\\Desktop\\Hardware Shop System Design",
+        "env": {},
+        "prependPath": [],
+        "platform": "win32"
+      },
+      {
+        "source": "tests-pass",
+        "resolvedExecutable": "C:\\Users\\USER\\AppData\\Local\\Author Software\\nvm\\.nodejs\\node.EXE",
+        "args": [
+          "node_modules\\vitest\\vitest.mjs",
+          "run"
+        ],
+        "cwd": "C:\\Users\\USER\\Desktop\\Hardware Shop System Design",
+        "env": {},
+        "prependPath": [],
+        "platform": "win32"
+      },
+      {
+        "source": "production-build",
+        "resolvedExecutable": "C:\\Users\\USER\\AppData\\Local\\Author Software\\nvm\\.nodejs\\node.EXE",
+        "args": [
+          "node_modules\\vite\\bin\\vite.js",
+          "build"
+        ],
+        "cwd": "C:\\Users\\USER\\Desktop\\Hardware Shop System Design",
+        "env": {},
+        "prependPath": [],
+        "platform": "win32"
+      },
+      {
+        "source": "login-route",
+        "resolvedExecutable": "C:\\Users\\USER\\AppData\\Local\\Author Software\\nvm\\.nodejs\\node.EXE",
+        "args": [
+          "node_modules\\vite\\bin\\vite.js",
+          "--host",
+          "127.0.0.1",
+          "--port",
+          "8443",
+          "--strictPort"
+        ],
+        "cwd": "C:\\Users\\USER\\Desktop\\Hardware Shop System Design",
+        "env": {},
+        "prependPath": [],
+        "platform": "win32"
+      }
+    ]
+  }
+}

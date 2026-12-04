@@ -161,6 +161,34 @@ export interface InventoryLocationRecord {
   created_at: string;
 }
 
+export interface StockTransferRecord {
+  id: string;
+  organization_id: string;
+  source_location_id: string;
+  destination_location_id: string;
+  transfer_reference: string;
+  status: "draft" | "dispatched" | "partially_received" | "received" | "cancelled";
+  created_by: string;
+  dispatched_by: string | null;
+  dispatched_at: string | null;
+  received_by: string | null;
+  received_at: string | null;
+  notes: string | null;
+  client_transaction_id: string;
+  created_at: string;
+}
+
+export interface StockTransferItemRecord {
+  id: string;
+  transfer_id: string;
+  product_id: string;
+  requested_quantity: string;
+  dispatched_quantity: string;
+  received_quantity: string;
+  damaged_quantity: string;
+  missing_quantity: string;
+}
+
 export interface StockBalanceRecord {
   organization_id: string;
   location_id: string;
@@ -212,12 +240,30 @@ export interface Database {
       customer_debts: Table<CustomerDebtRecord>;
       suppliers: Table<SupplierRecord>;
       supplier_purchases: Table<SupplierPurchaseRecord>;
+      stock_transfers: Table<StockTransferRecord>;
+      stock_transfer_items: Table<StockTransferItemRecord>;
     };
     Views: Record<string, never>;
     Functions: {
+      create_owner_invitation: {
+        Args: { p_full_name: string; p_username: string; p_email: string };
+        Returns: Array<{ invitation_id: string; activation_token: string }>;
+      };
       resolve_login_identifier: {
         Args: { p_identifier: string };
         Returns: Array<{ identifier: string; identifier_type: "email" | "phone" }>;
+      };
+      create_stock_transfer: {
+        Args: { p_destination_branch_id: string; p_items: Array<{ product_id: string; quantity: number }>; p_notes?: string | null; p_client_transaction_id: string };
+        Returns: string;
+      };
+      dispatch_stock_transfer: {
+        Args: { p_transfer_id: string };
+        Returns: null;
+      };
+      receive_stock_transfer: {
+        Args: { p_transfer_id: string; p_items: Array<{ product_id: string; received_quantity: number; damaged_quantity: number; missing_quantity: number }>; p_notes?: string | null };
+        Returns: null;
       };
       bootstrap_organization: {
         Args: { p_name: string; p_phone: string; p_branch_names: string[]; p_owner_name: string };

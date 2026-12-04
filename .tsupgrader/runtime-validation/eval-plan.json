@@ -1,0 +1,43 @@
+{
+  "projectType": "webapp",
+  "setup": [],
+  "assertions": [
+    {
+      "name": "typescript-check",
+      "kind": "process",
+      "command": "node",
+      "args": ["node_modules\\typescript\\bin\\tsc", "--noEmit"],
+      "verificationMethod": "exit-code",
+      "expected": "0",
+      "timeoutSeconds": 180
+    },
+    {
+      "name": "tests-pass",
+      "kind": "process",
+      "command": "node",
+      "args": ["node_modules\\vitest\\vitest.mjs", "run"],
+      "verificationMethod": "test-results",
+      "expected": "0",
+      "timeoutSeconds": 300
+    },
+    {
+      "name": "production-build",
+      "kind": "process",
+      "command": "node",
+      "args": ["node_modules\\vite\\bin\\vite.js", "build"],
+      "verificationMethod": "exit-code",
+      "expected": "0",
+      "timeoutSeconds": 180
+    },
+    {
+      "name": "login-route",
+      "kind": "http-probe",
+      "startCommand": "node",
+      "startArgs": ["node_modules\\vite\\bin\\vite.js", "--host", "127.0.0.1", "--port", "8443", "--strictPort"],
+      "url": "http://127.0.0.1:8443/login",
+      "verificationMethod": "http-status",
+      "expected": "200",
+      "timeoutSeconds": 30
+    }
+  ]
+}

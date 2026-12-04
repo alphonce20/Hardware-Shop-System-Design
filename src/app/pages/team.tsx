@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { UserCheck } from "lucide-react";
+import { Plus, UserCheck, X } from "lucide-react";
 import type { OperatorDecision, Profile } from "../../lib/database.types";
 import { supabase } from "../../lib/supabase";
 import { EmptyState, PageIntro, QueryError, publicError } from "../shared";
@@ -12,6 +12,12 @@ export function TeamPage() {
   const { branches } = useWorkspace();
   const queryClient = useQueryClient();
   const [error, setError] = useState<string | null>(null);
+  const [showOwnerForm, setShowOwnerForm] = useState(false);
+  const [ownerName, setOwnerName] = useState("");
+  const [ownerUsername, setOwnerUsername] = useState("");
+  const [ownerEmail, setOwnerEmail] = useState("");
+  const [ownerInvitation, setOwnerInvitation] = useState<string | null>(null);
+  const [ownerBusy, setOwnerBusy] = useState(false);
   const [choice, setChoice] = useState<Record<string, string>>({});
   const membersQuery = useQuery({
     queryKey: ["team"],
@@ -43,9 +49,75 @@ export function TeamPage() {
 
   return (
     <>
-      <PageIntro eyebrow="TEAM" title="Team & approvals" description="Owners share this company workspace. Branch operators belong to one assigned branch and wait for approval before access." />
+      <PageIntro
+        eyebrow="TEAM"
+        title="Team & approvals"
+        description="Owners share this company workspace. Branch operators belong to one assigned branch and wait for approval before access."
+        actions={
+          <button className="button button--primary" type="button" onClick={() => { setShowOwnerForm((open) => !open); setOwnerInvitation(null); }}>
+            <Plus size={16} /> Add Owner
+          </button>
+        }
+      />
       {error && <p className="form-error" role="alert">{error}</p>}
       {membersQuery.isError && <QueryError />}
+      {showOwnerForm && (
+        <form
+          className="surface-card product-form"
+          onSubmit={(event) => {
+            void (async () => {
+              event.preventDefault();
+              if (!supabase) return;
+              setOwnerBusy(true);
+              setError(null);
+              setOwnerInvitation(null);
+              const normalizedUsername = ownerUsername.trim().toLowerCase().replace(/[^a-z0-9._-]/g, "");
+              if (!ownerName.trim() || !ownerEmail.trim() || normalizedUsername.length < 3) {
+                setOwnerBusy(false);
+                setError("Enter the Owner's name, email and a valid username.");
+                return;
+              }
+              const { data, error: invitationError } = await supabase.rpc("create_owner_invitation", {
+                p_full_name: ownerName.trim(),
+                p_username: normalizedUsername,
+                p_email: ownerEmail.trim(),
+              });
+              setOwnerBusy(false);
+              if (invitationError) {
+                setError(publicError(invitationError, "The Owner invitation could not be created."));
+                return;
+              }
+              const invitation = Array.isArray(data) ? data[0] : null;
+              if (!invitation) {
+                setError("The invitation was not created.");
+                return;
+              }
+              const link = `${window.location.origin}/register?owner_invitation=${encodeURIComponent(invitation.activation_token)}&email=${encodeURIComponent(ownerEmail.trim())}`;
+              setOwnerInvitation(link);
+              setOwnerName("");
+              setOwnerUsername("");
+              setOwnerEmail("");
+              await queryClient.invalidateQueries({ queryKey: ["team"] });
+            })();
+          }}
+        >
+          <div className="surface-heading">
+            <div><h2>Invite another Owner</h2><p>The new account will join this company immediately, with a separate name and login.</p></div>
+            <button type="button" className="icon-button" onClick={() => setShowOwnerForm(false)} aria-label="Close"><X size={17} /></button>
+          </div>
+          <div className="form-grid form-grid--three">
+            <label className="field"><span>Full name</span><input required value={ownerName} onChange={(event) => setOwnerName(event.target.value)} /></label>
+            <label className="field"><span>Username</span><input required value={ownerUsername} onChange={(event) => setOwnerUsername(event.target.value)} /></label>
+            <label className="field"><span>Email address</span><input required type="email" value={ownerEmail} onChange={(event) => setOwnerEmail(event.target.value)} /></label>
+          </div>
+          {ownerInvitation && (
+            <p className="form-success" role="status">
+              Owner activation link: <a href={ownerInvitation}>{ownerInvitation}</a>
+            </p>
+          )}
+          <button className="button button--primary" disabled={ownerBusy}>{ownerBusy ? "Creating invitation…" : "Create Owner invitation"}</button>
+        </form>
+      )}
       <section className="surface-card table-card">
         <div className="surface-heading"><div><h2>Organization members</h2><p>{members.filter((member) => member.approval_status === "pending").length} waiting for approval</p></div><span className="record-count">{members.length} members</span></div>
         {membersQuery.isPending ? <div className="skeleton table-skeleton" /> : sorted.length ? (

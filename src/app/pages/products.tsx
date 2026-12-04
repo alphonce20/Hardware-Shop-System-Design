@@ -24,7 +24,6 @@ export function ProductsPage() {
   const [initialQuantity, setInitialQuantity] = useState("0");
   const [minStock, setMinStock] = useState("5");
   const isOwner = profile.role === "owner";
-  const [initialBranchId, setInitialBranchId] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
   const [action, setAction] = useState<ProductAction | null>(null);
   const [newRetail, setNewRetail] = useState("");
@@ -99,8 +98,8 @@ export function ProductsPage() {
   const createMutation = useMutation({
     mutationFn: async () => {
       if (!supabase) throw new Error("Backend unavailable");
-      const selectedBranch = isOwner ? initialBranchId || selectedBranchId || branches[0]?.id : profile.branch_id;
-      if (!selectedBranch) throw new Error("Choose the branch where opening stock should be recorded.");
+      const selectedBranch = isOwner ? selectedBranchId || branches[0]?.id || null : profile.branch_id;
+      if (!isOwner && !selectedBranch) throw new Error("Choose the branch where opening stock should be recorded.");
       const { error } = await supabase.rpc("create_product", {
         p_branch_id: selectedBranch,
         p_name: name.trim(),
@@ -129,7 +128,7 @@ export function ProductsPage() {
               actions={<button className="button button--primary" onClick={() => setShowForm((open) => !open)}><Plus size={17} /> Add product</button>} />
             {showForm && (
         <form className="surface-card product-form" onSubmit={(event) => { event.preventDefault(); setFormError(null); createMutation.mutate(); }}>
-          <div className="surface-heading"><div><h2>New catalog item</h2><p>Opening quantity is recorded as an auditable stock movement.</p></div><button type="button" className="icon-button" onClick={() => setShowForm(false)} aria-label="Close"><X size={17} /></button></div>
+          <div className="surface-heading"><div><h2>New catalog item</h2><p>{isOwner ? "Opening quantity is recorded automatically in the central warehouse." : "Opening quantity is recorded in your assigned branch."}</p></div><button type="button" className="icon-button" onClick={() => setShowForm(false)} aria-label="Close"><X size={17} /></button></div>
           <div className="form-grid form-grid--three">
             <label className="field"><span>Product name</span><input required value={name} onChange={(event) => setName(event.target.value)} /></label>
             <label className="field"><span>SKU / item code</span><input required value={sku} onChange={(event) => setSku(event.target.value)} /></label>
@@ -140,9 +139,6 @@ export function ProductsPage() {
             {isOwner && <label className="field"><span>Purchase cost / unit (Owner only)</span><input required min="0" step="0.01" type="number" value={unitCost} onChange={(event) => setUnitCost(event.target.value)} /></label>}
             <label className="field"><span>Opening quantity</span><input required min="0" step="0.001" type="number" value={initialQuantity} onChange={(event) => setInitialQuantity(event.target.value)} /></label>
             <label className="field"><span>Stock-out alert limit</span><input required min="0" step="0.001" type="number" value={minStock} onChange={(event) => setMinStock(event.target.value)} /></label>
-            {isOwner && <label className="field"><span>Opening stock branch</span><select value={initialBranchId || selectedBranchId || branches[0]?.id || ""} onChange={(event) => setInitialBranchId(event.target.value)} required>
-              {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
-            </select></label>}
           </div>
           {formError && <p className="form-error" role="alert">{formError}</p>}
           <button className="button button--primary" disabled={createMutation.isPending}>{createMutation.isPending ? "Saving…" : "Save product"}</button>

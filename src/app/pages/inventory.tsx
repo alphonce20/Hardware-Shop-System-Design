@@ -1,12 +1,21 @@
 import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RotateCcw, Search, Warehouse } from "lucide-react";
 import type { CrossBranchStockRecord } from "../../lib/database.types";
 import { supabase } from "../../lib/supabase";
+import type { StockTransferItemRecord, StockTransferRecord } from "../../lib/database.types";
 import { EmptyState, PageIntro, QueryError } from "../shared";
+import { useWorkspace } from "../workspace-context";
 
 export function InventoryPage() {
+  const { profile, branches } = useWorkspace();
+  const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
+  const [destinationBranchId, setDestinationBranchId] = useState("");
+  const [transferProductId, setTransferProductId] = useState("");
+  const [transferQuantity, setTransferQuantity] = useState("");
+  const [transferMessage, setTransferMessage] = useState<string | null>(null);
+  const [transferError, setTransferError] = useState<string | null>(null);
   const [branchAllocations, setBranchAllocations] = useState<Record<string, number>>({
     "Branch 1": 300,
     "Branch 2": 250,
@@ -63,6 +72,97 @@ export function InventoryPage() {
     ? allocated
     : 0;
   const totalStock = remainingWarehouse + (received ? allocated : 0);
+  const transferMutation = useMutation({
+    mutationFn: async () => {
+      if (!supabase) throw new Error("Backend unavailable");
+      if (!destinationBranchId) throw new Error("Select a destination branch.");
+      if (!transferProductId) throw new Error("Select a product.");
+      const quantity = Number(transferQuantity);
+      if (!Number.isFinite(quantity) || quantity <= 0) throw new Error("Enter a valid transfer quantity.");
+      const clientTransactionId = crypto.randomUUID();
+      const { data: transferId, error: createError } = await supabase.rpc("create_stock_transfer", {
+        p_destination_branch_id: destinationBranchId,
+        p_items: [{ product_id: transferProductId, quantity }],
+        p_notes: "Warehouse distribution",
+        p_client_transaction_id: clientTransactionId,
+      });
+      if (createError) throw createError;
+      if (!transferId) throw new Error("The transfer could not be created.");
+      const { error: dispatchError } = await supabase.rpc("dispatch_stock_transfer", { p_transfer_id: transferId });
+      if (dispatchError) throw dispatchError;
+      return `${quantity} units dispatched to the selected branch.`;
+    },
+    onSuccess: async (message) => {
+      setTransferError(null);
+      setTransferMessage(message);
+      setTransferQuantity("");
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["cross-branch-stock"] }),
+        queryClient.invalidateQueries({ queryKey: ["products"] }),
+        queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+      ]);
+    },
+    onError: (error) => setTransferError(error instanceof Error ? error.message : "The transfer could not be completed."),
+  });
+  const incomingTransfersQuery = useQuery({
+    queryKey: ["incoming-transfers", profile.branch_id],
+    enabled: profile.role === "branch_operator",
+    queryFn: async () => {
+      if (!supabase) return [];
+      const { data, error } = await supabase
+        .from("stock_transfers")
+        .select("id, organization_id, source_location_id, destination_location_id, transfer_reference, status, dispatched_at, notes")
+        .in("status", ["dispatched", "partially_received"])
+        .order("dispatched_at", { ascending: false });
+      if (error) throw error;
+      return data as StockTransferRecord[];
+    },
+  });
+  const incomingItemsQuery = useQuery({
+    queryKey: ["incoming-transfer-items", (incomingTransfersQuery.data ?? []).map((transfer) => transfer.id)],
+    enabled: profile.role === "branch_operator" && (incomingTransfersQuery.data?.length ?? 0) > 0,
+    queryFn: async () => {
+      if (!supabase) return [];
+      const transferIds = (incomingTransfersQuery.data ?? []).map((transfer) => transfer.id);
+      const { data, error } = await supabase
+        .from("stock_transfer_items")
+        .select("id, transfer_id, product_id, requested_quantity, dispatched_quantity, received_quantity, damaged_quantity, missing_quantity")
+        .in("transfer_id", transferIds);
+      if (error) throw error;
+      return data as StockTransferItemRecord[];
+    },
+  });
+  const receiveMutation = useMutation({
+    mutationFn: async (transfer: StockTransferRecord) => {
+      if (!supabase) throw new Error("Backend unavailable");
+      const items = (incomingItemsQuery.data ?? [])
+        .filter((item) => item.transfer_id === transfer.id)
+        .map((item) => ({
+          product_id: item.product_id,
+          received_quantity: Number(item.dispatched_quantity),
+          damaged_quantity: 0,
+          missing_quantity: 0,
+        }));
+      if (!items.length) throw new Error("No transfer items were found.");
+      const { error } = await supabase.rpc("receive_stock_transfer", {
+        p_transfer_id: transfer.id,
+        p_items: items,
+        p_notes: "Full quantity confirmed at receiving.",
+      });
+      if (error) throw error;
+    },
+    onSuccess: async () => {
+      setTransferMessage("Receiving confirmed. The goods are now available at this branch.");
+      setTransferError(null);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["incoming-transfers"] }),
+        queryClient.invalidateQueries({ queryKey: ["incoming-transfer-items"] }),
+        queryClient.invalidateQueries({ queryKey: ["cross-branch-stock"] }),
+        queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+      ]);
+    },
+    onError: (error) => setTransferError(error instanceof Error ? error.message : "Receiving could not be confirmed."),
+  });
 
   return (
     <>
@@ -76,6 +176,55 @@ export function InventoryPage() {
           <article className="inventory-summary-card"><small>Total company stock</small><strong>{consolidated.reduce((sum, product) => sum + Object.values(product.locations).reduce((productSum, quantity) => productSum + quantity, 0), 0)}</strong><span>across all locations</span></article>
         </section>
       ) : null}
+      {profile.role === "owner" && (
+        <section className="surface-card transfer-card">
+          <div className="surface-heading">
+            <div><h2>Distribute from central warehouse</h2><p>Create an actual dispatch. Branch sellable stock increases only after receiving confirmation.</p></div>
+          </div>
+          <form className="distribution-form" onSubmit={(event) => { event.preventDefault(); setTransferError(null); setTransferMessage(null); transferMutation.mutate(); }}>
+            <label className="field"><span>Destination branch</span><select required value={destinationBranchId} onChange={(event) => setDestinationBranchId(event.target.value)}><option value="">Select branch…</option>{branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select></label>
+            <label className="field"><span>Product</span><select required value={transferProductId} onChange={(event) => setTransferProductId(event.target.value)}><option value="">Select product…</option>{consolidated.map((product) => <option key={product.product_id} value={product.product_id}>{product.product_name} ({product.sku})</option>)}</select></label>
+            <label className="field"><span>Quantity</span><input required min="0.001" step="0.001" type="number" value={transferQuantity} onChange={(event) => setTransferQuantity(event.target.value)} /></label>
+            <button className="button button--primary" disabled={transferMutation.isPending}>{transferMutation.isPending ? "Dispatching…" : "Dispatch goods"}</button>
+          </form>
+          {transferError && <p className="form-error" role="alert">{transferError}</p>}
+          {transferMessage && <p className="form-success" role="status">{transferMessage}</p>}
+        </section>
+      )}
+      {profile.role === "branch_operator" && (
+        <section className="surface-card transfer-card">
+          <div className="surface-heading">
+            <div><h2>Incoming warehouse transfers</h2><p>Confirm physical delivery before dispatched goods become branch sellable stock.</p></div>
+          </div>
+          {incomingTransfersQuery.isPending || incomingItemsQuery.isPending ? (
+            <div className="skeleton table-skeleton" />
+          ) : incomingTransfersQuery.data?.length ? (
+            <div className="table-scroll">
+              <table>
+                <thead><tr><th>Transfer</th><th>Dispatched</th><th>Products</th><th>Action</th></tr></thead>
+                <tbody>
+                  {incomingTransfersQuery.data.map((transfer) => {
+                    const items = (incomingItemsQuery.data ?? []).filter((item) => item.transfer_id === transfer.id);
+                    return (
+                      <tr key={transfer.id}>
+                        <td><strong>{transfer.transfer_reference}</strong></td>
+                        <td>{transfer.dispatched_at ? new Intl.DateTimeFormat("en-TZ", { timeZone: "Africa/Dar_es_Salaam", dateStyle: "medium", timeStyle: "short" }).format(new Date(transfer.dispatched_at)) : "—"}</td>
+                        <td>{items.map((item) => {
+                          const product = consolidated.find((entry) => entry.product_id === item.product_id);
+                          return <div key={item.id}>{product?.product_name ?? "Product"}: {item.dispatched_quantity}</div>;
+                        })}</td>
+                        <td><button className="button button--primary" disabled={receiveMutation.isPending} onClick={() => receiveMutation.mutate(transfer)}>Confirm full receipt</button></td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <EmptyState icon={Warehouse} title="No incoming transfers" detail="Warehouse dispatches for your branch will appear here." />
+          )}
+        </section>
+      )}
       <section className="surface-card table-card">
         <div className="surface-heading">
           <div><h2>Company inventory</h2><p>Consolidated view across the warehouse and every active branch.</p></div>

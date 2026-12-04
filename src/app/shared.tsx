@@ -70,6 +70,11 @@ export function publicError(error: unknown, fallback: string): string {
     exactly_three_initial_branches_required: "Set up exactly three initial branches.",
     bootstrap_must_be_performed_by_first_owner: "Only the first Owner account can initialize this workspace.",
     organization_already_configured: "This organization has already been initialized.",
+    owner_identity_already_exists: "An active account or invitation already uses this email or username.",
+    invalid_owner_invitation: "This Owner invitation is invalid or has expired.",
+    valid_email_required: "A valid email address is required.",
+    insufficient_warehouse_stock: "There is not enough stock in the central warehouse.",
+    authorized_location_required: "The central warehouse or destination branch is not configured.",
   };
   const matched = Object.entries(messages).find(([key]) => message.includes(key));
   if (matched) return matched[1];
