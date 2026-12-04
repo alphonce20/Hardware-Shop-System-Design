@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import {
@@ -41,6 +42,7 @@ import {
 } from "react-router-dom";
 import type { Branch, Profile } from "../lib/database.types";
 import { isSupabaseConfigured, supabase } from "../lib/supabase";
+import { monitorInactivity, remainingInactivityTime, sessionActivityKey } from "../lib/session-inactivity";
 import { Brand, LoadingScreen, publicError } from "./shared";
 import type { WorkspaceContext } from "./workspace-context";
 import { DashboardPage } from "./pages/dashboard";
@@ -78,6 +80,7 @@ interface AuthState {
   loading: boolean;
   profileLoading: boolean;
   profileError: string | null;
+  authNotice: string | null;
   signOut: () => Promise<void>;
 }
 
@@ -95,6 +98,36 @@ function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [profileLoading, setProfileLoading] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
+  const expiring = useRef(false);
+
+  function expireSession(reason: "inactive" | "error") {
+    const client = supabase;
+    if (!client || expiring.current) return;
+    expiring.current = true;
+    setLoading(true);
+    setSession(null);
+    setProfile(null);
+    queryClient.clear();
+    setAuthNotice(reason === "inactive"
+      ? "Your session expired after one hour of inactivity. Please sign in again."
+      : "Your session could not be checked. Please sign in again.");
+    // Supabase auth callbacks must not await another auth operation.
+    setTimeout(() => {
+      void client.auth.signOut({ scope: "local" }).then(({ error }) => {
+        if (error) {
+          console.error("Could not revoke the inactive session:", error);
+          setAuthNotice("Your session was locked, but sign out failed. Check your connection and sign in again.");
+        }
+      }).catch((error: unknown) => {
+        console.error("Could not revoke the inactive session:", error);
+        setAuthNotice("Your session was locked, but sign out failed. Check your connection and sign in again.");
+      }).finally(() => {
+        expiring.current = false;
+        setLoading(false);
+      });
+    }, 0);
+  }
 
   useEffect(() => {
     const client = supabase;
@@ -104,17 +137,40 @@ function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     let active = true;
-    client.auth.getSession().then(({ data, error }) => {
-      if (!active) return;
-      if (error) setProfileError("Could not restore your sign-in session. Please sign in again.");
-      setSession(data.session);
-      setLoading(false);
-    });
-
-    const { data: authListener } = client.auth.onAuthStateChange((_event, nextSession) => {
+    let authVersion = 0;
+    function applySession(nextSession: AuthState["session"]) {
+      if (expiring.current) return;
+      if (nextSession) {
+        try {
+          const key = sessionActivityKey(nextSession.access_token);
+          if (remainingInactivityTime(localStorage, key) === 0) {
+            expireSession("inactive");
+            return;
+          }
+        } catch (error) {
+          console.error("Could not check session inactivity:", error);
+          expireSession("error");
+          return;
+        }
+      }
       setSession(nextSession);
       if (!nextSession) {
         setProfile(null);
+        queryClient.clear();
+      }
+    }
+
+    client.auth.getSession().then(({ data, error }) => {
+      if (!active) return;
+      if (error) setProfileError("Could not restore your sign-in session. Please sign in again.");
+      if (authVersion === 0) applySession(data.session);
+      if (!expiring.current) setLoading(false);
+    });
+
+    const { data: authListener } = client.auth.onAuthStateChange((_event, nextSession) => {
+      authVersion++;
+      applySession(nextSession);
+      if (!nextSession) {
         setProfileError(null);
       }
     });
@@ -124,6 +180,15 @@ function AuthProvider({ children }: { children: React.ReactNode }) {
       authListener.subscription.unsubscribe();
     };
   }, []);
+
+  const activityKey = session ? sessionActivityKey(session.access_token) : null;
+  useEffect(() => {
+    if (!activityKey) return;
+    return monitorInactivity(activityKey, () => expireSession("inactive"), (error) => {
+      console.error("Could not monitor session inactivity:", error);
+      expireSession("error");
+    });
+  }, [activityKey]);
 
   useEffect(() => {
     const client = supabase;
@@ -168,13 +233,15 @@ function AuthProvider({ children }: { children: React.ReactNode }) {
       loading,
       profileLoading,
       profileError,
+      authNotice,
       signOut: async () => {
         if (!supabase) return;
         const { error } = await supabase.auth.signOut();
         if (error) throw error;
+        setAuthNotice(null);
       },
     }),
-    [session, profile, loading, profileLoading, profileError],
+    [session, profile, loading, profileLoading, profileError, authNotice],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
@@ -295,6 +362,7 @@ function AccessError({ message }: { message: string }) {
 }
 
 function LoginPage() {
+  const { authNotice } = useAuth();
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -393,6 +461,7 @@ function LoginPage() {
           <span className="eyebrow-label">SECURE WORKSPACE</span>
           <h2>Sign in</h2>
           <p>Sign in with your email, username or registered phone number.</p>
+          {authNotice && <p className="form-error" role="alert">{authNotice}</p>}
           <label className="field">
             <span>Email, username or phone</span>
             <input autoComplete="username" required value={identifier} onChange={(event) => setIdentifier(event.target.value)} />

@@ -40,6 +40,8 @@ Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in `.env` or `.env.l
 
 Install dependencies using the project lockfile, then run `npm run dev`. Run `npx tsc --noEmit`, `npm test` and `npm run build` for frontend validation. These checks do not replace database, RLS, concurrency, offline or end-to-end testing.
 
+The browser signs out a session after one hour without user activity, including across tabs and after a browser restart. Existing sessions without an activity record start their first hour when the app is opened. This is a browser-side lock, not a server-enforced inactivity policy; configure and verify Supabase session policies separately. If revocation fails, the app locks the session locally and reports the failure.
+
 ## Create the first Owner
 
 Use an isolated, new Supabase project for testing. From the repository root, link the project, review migration status, and push the five migration files in filename order as described above. Do not reset a database containing data.
