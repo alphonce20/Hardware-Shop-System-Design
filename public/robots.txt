@@ -1,0 +1,15 @@
+User-agent: *
+Allow: /
+
+Disallow: /dashboard
+Disallow: /pos
+Disallow: /sales
+Disallow: /products
+Disallow: /inventory
+Disallow: /alerts
+Disallow: /customers
+Disallow: /suppliers
+Disallow: /team
+Disallow: /setup
+
+Sitemap: https://www.lambarthardware.com/sitemap.xml
