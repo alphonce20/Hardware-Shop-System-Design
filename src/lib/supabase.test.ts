@@ -19,14 +19,19 @@ describe("Supabase configuration", () => {
     vi.stubEnv("VITE_SUPABASE_ANON_KEY", "legacy");
     const config = await import("./supabase");
     expect(config.isSupabaseConfigured).toBe(true);
+    expect(createClient).not.toHaveBeenCalled();
+    config.initializeSupabase();
     expect(createClient).toHaveBeenCalledWith("https://example.supabase.co", "publishable", expect.any(Object));
+    config.initializeSupabase();
+    expect(createClient).toHaveBeenCalledOnce();
   });
 
   it("supports legacy anon keys", async () => {
     vi.stubEnv("VITE_SUPABASE_URL", "https://example.supabase.co");
     vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "");
     vi.stubEnv("VITE_SUPABASE_ANON_KEY", "legacy");
-    await import("./supabase");
+    const config = await import("./supabase");
+    config.initializeSupabase();
     expect(createClient).toHaveBeenCalledWith("https://example.supabase.co", "legacy", expect.any(Object));
   });
 
@@ -39,5 +44,6 @@ describe("Supabase configuration", () => {
     expect(config.isSupabaseConfigured).toBe(false);
     expect(config.supabase).toBeNull();
     expect(createClient).not.toHaveBeenCalled();
+    expect(() => config.initializeSupabase()).toThrow("Supabase configuration is missing.");
   });
 });

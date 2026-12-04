@@ -41,7 +41,7 @@ import {
   useNavigate,
 } from "react-router-dom";
 import type { Branch, Profile } from "../lib/database.types";
-import { isSupabaseConfigured, supabase } from "../lib/supabase";
+import { initializeSupabase, isSupabaseConfigured, supabase } from "../lib/supabase";
 import { monitorInactivity, remainingInactivityTime, sessionActivityKey } from "../lib/session-inactivity";
 import { Brand, LoadingScreen, publicError } from "./shared";
 import type { WorkspaceContext } from "./workspace-context";
@@ -81,6 +81,7 @@ interface AuthState {
   profileLoading: boolean;
   profileError: string | null;
   authNotice: string | null;
+  acceptSession: (session: NonNullable<AuthState["session"]>) => void;
   signOut: () => Promise<void>;
 }
 
@@ -95,7 +96,7 @@ function useAuth(): AuthState {
 function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<AuthState["session"]>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [profileLoading, setProfileLoading] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
@@ -129,46 +130,33 @@ function AuthProvider({ children }: { children: React.ReactNode }) {
     }, 0);
   }
 
-  useEffect(() => {
-    const client = supabase;
-    if (!client) {
-      setLoading(false);
-      return;
-    }
-
-    let active = true;
-    let authVersion = 0;
-    function applySession(nextSession: AuthState["session"]) {
-      if (expiring.current) return;
-      if (nextSession) {
-        try {
-          const key = sessionActivityKey(nextSession.access_token);
-          if (remainingInactivityTime(localStorage, key) === 0) {
-            expireSession("inactive");
-            return;
-          }
-        } catch (error) {
-          console.error("Could not check session inactivity:", error);
-          expireSession("error");
+  function applySession(nextSession: AuthState["session"]) {
+    if (expiring.current) return;
+    if (nextSession) {
+      try {
+        const key = sessionActivityKey(nextSession.access_token);
+        if (remainingInactivityTime(localStorage, key) === 0) {
+          expireSession("inactive");
           return;
         }
-      }
-      setSession(nextSession);
-      if (!nextSession) {
-        setProfile(null);
-        queryClient.clear();
+      } catch (error) {
+        console.error("Could not check session inactivity:", error);
+        expireSession("error");
+        return;
       }
     }
+    if (nextSession && nextSession.user.id !== session?.user.id) setProfileLoading(true);
+    setSession(nextSession);
+    if (!nextSession) {
+      setProfile(null);
+      queryClient.clear();
+    }
+  }
 
-    client.auth.getSession().then(({ data, error }) => {
-      if (!active) return;
-      if (error) setProfileError("Could not restore your sign-in session. Please sign in again.");
-      if (authVersion === 0) applySession(data.session);
-      if (!expiring.current) setLoading(false);
-    });
-
+  useEffect(() => {
+    const client = supabase;
+    if (!client || !session) return;
     const { data: authListener } = client.auth.onAuthStateChange((_event, nextSession) => {
-      authVersion++;
       applySession(nextSession);
       if (!nextSession) {
         setProfileError(null);
@@ -176,10 +164,9 @@ function AuthProvider({ children }: { children: React.ReactNode }) {
     });
 
     return () => {
-      active = false;
       authListener.subscription.unsubscribe();
     };
-  }, []);
+  }, [Boolean(session)]);
 
   const activityKey = session ? sessionActivityKey(session.access_token) : null;
   useEffect(() => {
@@ -234,6 +221,7 @@ function AuthProvider({ children }: { children: React.ReactNode }) {
       profileLoading,
       profileError,
       authNotice,
+      acceptSession: applySession,
       signOut: async () => {
         if (!supabase) return;
         const { error } = await supabase.auth.signOut();
@@ -250,14 +238,14 @@ function AuthProvider({ children }: { children: React.ReactNode }) {
 function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      {!isSupabaseConfigured || !supabase ? (
+      {!isSupabaseConfigured ? (
         <ConfigurationNotice />
       ) : (
         <BrowserRouter>
           <AuthProvider>
             <Routes>
               <Route path="/login" element={<GuestRoute><LoginPage /></GuestRoute>} />
-              <Route path="/register" element={<GuestRoute><RegisterPage /></GuestRoute>} />
+              <Route path="/register" element={<GuestRoute><RegistrationRoute /></GuestRoute>} />
               <Route path="/setup" element={<SessionRoute><InitialSetupPage /></SessionRoute>} />
               <Route element={<ProfileRoute />}>
                 <Route element={<WorkspaceLayout />}>
@@ -307,6 +295,11 @@ function GuestRoute({ children }: { children: React.ReactNode }) {
   if (loading || (session && profileLoading)) return <LoadingScreen />;
   if (session) return <Navigate to={profile ? "/dashboard" : "/setup"} replace />;
   return <>{children}</>;
+}
+
+function RegistrationRoute() {
+  const { acceptSession } = useAuth();
+  return <RegisterPage onSignedIn={acceptSession} />;
 }
 
 function SessionRoute({ children }: { children: React.ReactNode }) {
@@ -362,18 +355,16 @@ function AccessError({ message }: { message: string }) {
 }
 
 function LoginPage() {
-  const { authNotice } = useAuth();
+  const { authNotice, acceptSession } = useAuth();
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [rememberMe, setRememberMe] = useState(true);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!supabase) return;
     const loginIdentifier = identifier.trim();
     if (!loginIdentifier || !password) {
       setError("Enter your email, username or phone number and password.");
@@ -382,52 +373,62 @@ function LoginPage() {
     setBusy(true);
     setError(null);
     setMessage(null);
-    let authIdentifier = loginIdentifier;
-    let identifierType: "email" | "phone" = loginIdentifier.includes("@") ? "email" : "email";
+    try {
+      const client = initializeSupabase();
+      let authIdentifier = loginIdentifier;
+      let identifierType: "email" | "phone" = loginIdentifier.startsWith("+") ? "phone" : "email";
 
-    if (!loginIdentifier.includes("@") && !loginIdentifier.startsWith("+")) {
-      const { data, error: resolveError } = await supabase.rpc("resolve_login_identifier", { p_identifier: loginIdentifier });
-      if (resolveError) {
-        setBusy(false);
-        setError("Sign-in could not be verified. Check your connection and try again.");
+      if (!loginIdentifier.includes("@") && !loginIdentifier.startsWith("+")) {
+        const { data, error: resolveError } = await client.rpc("resolve_login_identifier", { p_identifier: loginIdentifier });
+        if (resolveError) {
+          setError("Sign-in could not be verified. Check your connection and try again.");
+          return;
+        }
+        const resolved = Array.isArray(data) ? data[0] : null;
+        if (!resolved) {
+          setError("The email, username or password is incorrect.");
+          return;
+        }
+        authIdentifier = String(resolved.identifier);
+        identifierType = resolved.identifier_type === "phone" ? "phone" : "email";
+      }
+
+      const authResult = identifierType === "phone"
+        ? await client.auth.signInWithPassword({ phone: authIdentifier, password })
+        : await client.auth.signInWithPassword({ email: authIdentifier, password });
+      const signInError = authResult.error;
+      if (signInError) {
+        const msg = signInError.message.toLowerCase();
+        setError(signInError.status === 429 || msg.includes("rate limit")
+          ? "Too many sign-in attempts. Wait a few minutes before trying again."
+          : signInError.status === 400 || signInError.status === 401
+            ? "The email, username or password is incorrect."
+            : "Sign-in service is unavailable. Check your connection and Supabase project status, then try again.");
         return;
       }
-      const resolved = Array.isArray(data) ? data[0] : null;
-      if (!resolved) {
-        setBusy(false);
-        setError("The email, username or password is incorrect.");
+      if (!authResult.data.session) {
+        setError("Sign-in did not return a session. Please try again.");
         return;
       }
-      authIdentifier = String(resolved.identifier);
-      identifierType = resolved.identifier_type === "phone" ? "phone" : "email";
+      acceptSession(authResult.data.session);
+    } catch (reason) {
+      console.error("Sign-in failed:", reason);
+      setError("Sign-in service is unavailable. Check your connection and Supabase project status, then try again.");
+    } finally {
+      setBusy(false);
     }
-
-    const authResult = identifierType === "phone"
-      ? await supabase.auth.signInWithPassword({ phone: authIdentifier, password })
-      : await supabase.auth.signInWithPassword({ email: authIdentifier, password });
-    const signInError = authResult.error;
-    setBusy(false);
-    if (signInError) {
-      const msg = signInError.message.toLowerCase();
-      setError(signInError.status === 429 || msg.includes("rate limit")
-        ? "Too many sign-in attempts. Wait a few minutes before trying again."
-        : "The email, username or password is incorrect.");
-      return;
-    }
-    if (!rememberMe) localStorage.setItem("hardware-session-preference", "single-session");
-    else localStorage.removeItem("hardware-session-preference");
-    window.location.assign("/");
   }
 
   async function sendReset() {
-    if (!supabase || !identifier.trim()) {
+    if (!identifier.trim()) {
       setError("Enter your account email or username first.");
       return;
     }
     setError(null);
+    const client = initializeSupabase();
     let resetEmail = identifier.trim();
     if (!resetEmail.includes("@")) {
-      const { data } = await supabase.rpc("resolve_login_identifier", { p_identifier: resetEmail });
+      const { data } = await client.rpc("resolve_login_identifier", { p_identifier: resetEmail });
       const resolved = Array.isArray(data) ? data[0] : null;
       if (!resolved || resolved.identifier_type !== "email") {
         setError("Ask the Owner or administrator to help recover this account.");
@@ -435,7 +436,7 @@ function LoginPage() {
       }
       resetEmail = String(resolved.identifier);
     }
-    const { error: resetError } = await supabase.auth.resetPasswordForEmail(resetEmail);
+    const { error: resetError } = await client.auth.resetPasswordForEmail(resetEmail);
     if (resetError) setError("Password reset could not be sent. Ask the Owner to reset your access.");
     else setMessage("If the account is eligible, password-reset instructions have been sent.");
   }
@@ -475,7 +476,6 @@ function LoginPage() {
               </button>
             </span>
           </label>
-          <label className="remember-row"><input type="checkbox" checked={rememberMe} onChange={(event) => setRememberMe(event.target.checked)} /> Remember me on this device</label>
           {error && <p className="form-error" role="alert">{error}</p>}
           {message && <p className="form-success" role="status">{message}</p>}
           <button className="button button--primary button--wide" disabled={busy}>
@@ -510,7 +510,7 @@ function InitialSetupPage() {
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries();
-      window.location.assign("/dashboard");
+      navigate("/dashboard", { replace: true });
     },
     onError: (reason) => setError(publicError(reason, "Setup could not be completed. Confirm this is the first Owner account and try again.")),
   });

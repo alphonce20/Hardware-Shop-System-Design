@@ -7,12 +7,18 @@ const hasCredentials = Boolean(supabaseUrl && supabaseKey);
 
 export const isSupabaseConfigured = hasCredentials;
 
-export const supabase: SupabaseClient<Database> | null = hasCredentials
-  ? createClient<Database>(supabaseUrl, supabaseKey, {
+export let supabase: SupabaseClient<Database> | null = null;
+
+export function initializeSupabase(): SupabaseClient<Database> {
+  if (!hasCredentials) throw new Error("Supabase configuration is missing.");
+  if (!supabase) {
+    supabase = createClient<Database>(supabaseUrl, supabaseKey, {
       auth: {
         autoRefreshToken: true,
         persistSession: true,
         detectSessionInUrl: true,
       },
-    })
-  : null;
+    });
+  }
+  return supabase;
+}

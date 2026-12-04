@@ -40,7 +40,9 @@ Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in `.env` or `.env.l
 
 Install dependencies using the project lockfile, then run `npm run dev`. Run `npx tsc --noEmit`, `npm test` and `npm run build` for frontend validation. These checks do not replace database, RLS, concurrency, offline or end-to-end testing.
 
-The browser signs out a session after one hour without user activity, including across tabs and after a browser restart. Existing sessions without an activity record start their first hour when the app is opened. This is a browser-side lock, not a server-enforced inactivity policy; configure and verify Supabase session policies separately. If revocation fails, the app locks the session locally and reports the failure.
+The browser signs out a session after one hour without user activity, including across tabs. This is a browser-side lock, not a server-enforced inactivity policy; configure and verify Supabase session policies separately. If revocation fails, the app locks the session locally and reports the failure.
+
+The sign-in page loads without restoring a session or contacting Supabase Auth. Sign in again after reloading the application; opening the registration page or requesting a password reset also contacts Supabase. If sign-in reports that the service is unavailable, check your network, project URL and project status in the Supabase dashboard. A browser CORS error can hide the underlying server response.
 
 ## Create the first Owner
 

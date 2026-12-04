@@ -2,10 +2,11 @@ import { useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, Clock } from "lucide-react";
-import { supabase } from "../../lib/supabase";
+import type { Session } from "@supabase/supabase-js";
+import { initializeSupabase } from "../../lib/supabase";
 import { Brand } from "../shared";
 
-export function RegisterPage() {
+export function RegisterPage({ onSignedIn }: { onSignedIn: (session: Session) => void }) {
   const [searchParams] = useSearchParams();
   const ownerInvitation = searchParams.get("owner_invitation");
   const invitedEmail = searchParams.get("email") ?? "";
@@ -20,8 +21,7 @@ export function RegisterPage() {
   const branchesQuery = useQuery({
     queryKey: ["signup-branches"],
     queryFn: async () => {
-      if (!supabase) return [];
-      const { data, error: rpcError } = await supabase.rpc("list_signup_branches");
+      const { data, error: rpcError } = await initializeSupabase().rpc("list_signup_branches");
       if (rpcError) throw rpcError;
       return data;
     },
@@ -29,7 +29,6 @@ export function RegisterPage() {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!supabase) return;
     if (!ownerInvitation && !branchId) {
       setError("Choose the branch you will work in.");
       return;
@@ -51,7 +50,7 @@ export function RegisterPage() {
       setError("A valid email address is required.");
       return;
     }
-    const { data, error: signUpError } = await supabase.auth.signUp({
+    const { data, error: signUpError } = await initializeSupabase().auth.signUp({
       email: email.trim(),
       password,
       options: {
@@ -72,8 +71,8 @@ export function RegisterPage() {
       );
       return;
     }
-    // With an immediate session the auth listener routes to the approval screen; otherwise confirm the email first.
-    if (!data.session) setDone(true);
+    if (data.session) onSignedIn(data.session);
+    else setDone(true);
   }
 
   return (
