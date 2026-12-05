@@ -16,7 +16,7 @@ The current product delete function can permanently remove stock-movement record
 
 The app uses Supabase only; if its configuration is missing it displays a setup notice instead of loading sample data. The old demo backend remains only as a test fixture and is not imported by the app. Existing browser-local demo data is no longer accessed by the app; clearing the site's browser storage removes it.
 
-The database schema is provided by the six ordered files in `supabase/migrations/`:
+The database schema is provided by the seven ordered files in `supabase/migrations/`:
 
 1. `20261202000000_foundation.sql` — core organization, product, inventory, and sales schema.
 2. `20261203000000_signup_suppliers_alerts.sql` — operator sign-up and approval, suppliers and purchases, stock thresholds, and product creation.
@@ -24,6 +24,7 @@ The database schema is provided by the six ordered files in `supabase/migrations
 4. `20261205000000_multi_owner_warehouse.sql` — shared workspaces, memberships, and warehouse stock transfers.
 5. `20261206000000_owner_invites_email_product_warehouse.sql` — email-based Owner invitations and warehouse-first product creation.
 6. `20261207000000_account_access_stock_madeni.sql` — Owner invite and operator sign-in fixes (emails auto-confirmed on approval), immediate branch stock on dispatch, profile editing, and owner-added Madeni.
+7. `20261208000000_confirm_previously_approved_operators.sql` — confirms emails for active operators approved before the preceding migration.
 
 Supabase's SQL Editor does not automatically discover local migration files. Use the Supabase CLI from the repository root so it reads `supabase/migrations/`. After installing the CLI and authenticating, link the project and check migration status before applying pending migrations:
 
@@ -47,12 +48,16 @@ The sign-in page loads without restoring a session or contacting Supabase Auth. 
 
 ## Create the first Owner
 
-Use an isolated, new Supabase project for testing. From the repository root, link the project, review migration status, and push the six migration files in filename order as described above. Do not reset a database containing data.
+Use an isolated, new Supabase project for testing. From the repository root, link the project, review migration status, and push the migration files in filename order as described above. Do not reset a database containing data.
 
 1. In Supabase Auth settings, disable public signups temporarily. The bootstrap function only permits setup when the authenticated Owner is the sole Auth user and no organization exists. Do not make the app publicly available during this step.
 2. In **Authentication → Users**, add the Owner with their email. Let the Owner set a strong password securely; do not put it in source code or share it in chat. Verify the account is confirmed as required by your Auth settings.
 3. Sign in as that account, open `/setup`, and enter the real business name and three branch names. Complete setup before creating any other Auth users.
 4. If operator registration is needed, enable signup afterward. New operators register in the app and require Owner approval. If there are already Auth users or an organization, do not delete them to force setup; investigate the existing project first.
+
+An Owner can create another Owner under **Team & approvals → Add Owner** with a name, username, email and password. Sign-up must be enabled and the latest migrations applied. The app verifies the new login and membership without replacing the current Owner's session. Share passwords securely; the app does not yet provide a password-change screen. If creation cannot be verified, check the team list before retrying.
+
+To enter an existing customer debt, open **Customers & Madeni**, register the customer if needed, and select **Add Madeni** on their row. The amount and branch are entered in the dialog; only Owners can add manual debt.
 
 ## Vercel and Supabase
 

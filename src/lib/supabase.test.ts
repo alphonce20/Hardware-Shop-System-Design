@@ -35,6 +35,18 @@ describe("Supabase configuration", () => {
     expect(createClient).toHaveBeenCalledWith("https://example.supabase.co", "legacy", expect.any(Object));
   });
 
+  it("creates an isolated sign-up client without replacing or persisting the current session", async () => {
+    vi.stubEnv("VITE_SUPABASE_URL", "https://example.supabase.co");
+    vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "publishable");
+    const config = await import("./supabase");
+    const current = config.initializeSupabase();
+    config.createIsolatedSupabaseClient();
+    expect(config.supabase).toBe(current);
+    expect(createClient).toHaveBeenLastCalledWith("https://example.supabase.co", "publishable", {
+      auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
+    });
+  });
+
   it("does not use demo data when configuration is missing or demo mode is requested", async () => {
     vi.stubEnv("VITE_SUPABASE_URL", "");
     vi.stubEnv("VITE_SUPABASE_PUBLISHABLE_KEY", "");

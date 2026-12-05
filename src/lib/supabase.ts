@@ -22,3 +22,14 @@ export function initializeSupabase(): SupabaseClient<Database> {
   }
   return supabase;
 }
+
+export function createIsolatedSupabaseClient(): SupabaseClient<Database> {
+  if (!hasCredentials) throw new Error("Supabase configuration is missing.");
+  return createClient<Database>(supabaseUrl, supabaseKey, {
+    auth: {
+      autoRefreshToken: false,
+      persistSession: false,
+      detectSessionInUrl: false,
+    },
+  });
+}

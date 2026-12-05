@@ -2,21 +2,23 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, UserCheck, X } from "lucide-react";
 import type { OperatorDecision, Profile } from "../../lib/database.types";
-import { supabase } from "../../lib/supabase";
+import { createIsolatedSupabaseClient, supabase } from "../../lib/supabase";
 import { EmptyState, PageIntro, QueryError, publicError } from "../shared";
 import { useWorkspace } from "../workspace-context";
 
 type Member = Profile;
 
 export function TeamPage() {
-  const { branches } = useWorkspace();
+  const { branches, profile } = useWorkspace();
   const queryClient = useQueryClient();
   const [error, setError] = useState<string | null>(null);
   const [showOwnerForm, setShowOwnerForm] = useState(false);
   const [ownerName, setOwnerName] = useState("");
   const [ownerUsername, setOwnerUsername] = useState("");
   const [ownerEmail, setOwnerEmail] = useState("");
-  const [ownerInvitation, setOwnerInvitation] = useState<string | null>(null);
+  const [ownerPassword, setOwnerPassword] = useState("");
+  const [ownerInvitation, setOwnerInvitation] = useState<{ token: string; name: string; username: string; email: string } | null>(null);
+  const [ownerMessage, setOwnerMessage] = useState<string | null>(null);
   const [ownerBusy, setOwnerBusy] = useState(false);
   const [choice, setChoice] = useState<Record<string, string>>({});
   const membersQuery = useQuery({
@@ -54,7 +56,7 @@ export function TeamPage() {
         title="Team & approvals"
         description="Owners share this company workspace. Branch operators belong to one assigned branch and wait for approval before access."
         actions={
-          <button className="button button--primary" type="button" onClick={() => { setShowOwnerForm((open) => !open); setOwnerInvitation(null); }}>
+          <button className="button button--primary" type="button" onClick={() => { setShowOwnerForm((open) => !open); setOwnerMessage(null); }}>
             <Plus size={16} /> Add Owner
           </button>
         }
@@ -67,55 +69,82 @@ export function TeamPage() {
           onSubmit={(event) => {
             void (async () => {
               event.preventDefault();
-              if (!supabase) return;
+              if (!supabase) {
+                setError("Backend unavailable. Check the Supabase configuration.");
+                return;
+              }
               setOwnerBusy(true);
               setError(null);
-              setOwnerInvitation(null);
+              setOwnerMessage(null);
               const normalizedUsername = ownerUsername.trim().toLowerCase().replace(/[^a-z0-9._-]/g, "");
-              if (!ownerName.trim() || !ownerEmail.trim() || normalizedUsername.length < 3) {
+              const name = ownerName.trim();
+              const email = ownerEmail.trim().toLowerCase();
+              if (name.length < 2 || !email || normalizedUsername.length < 3 || ownerPassword.length < 8) {
                 setOwnerBusy(false);
-                setError("Enter the Owner's name, email and a valid username.");
+                setError("Enter the Owner's name, email, username and a password of at least 8 characters.");
                 return;
               }
-              const { data, error: invitationError } = await supabase.rpc("create_owner_invitation", {
-                p_full_name: ownerName.trim(),
-                p_username: normalizedUsername,
-                p_email: ownerEmail.trim(),
-              });
-              setOwnerBusy(false);
-              if (invitationError) {
-                setError(publicError(invitationError, "The Owner invitation could not be created."));
-                return;
+              try {
+                let invitation = ownerInvitation;
+                if (!invitation || invitation.name !== name || invitation.username !== normalizedUsername || invitation.email !== email) {
+                  const { data, error: invitationError } = await supabase.rpc("create_owner_invitation", {
+                    p_full_name: name,
+                    p_username: normalizedUsername,
+                    p_email: email,
+                  });
+                  if (invitationError) throw invitationError;
+                  const created = Array.isArray(data) ? data[0] : null;
+                  if (!created) throw new Error("The invitation was not created.");
+                  invitation = { token: created.activation_token, name, username: normalizedUsername, email };
+                  setOwnerInvitation(invitation);
+                }
+
+                const isolated = createIsolatedSupabaseClient();
+                const { error: signUpError } = await isolated.auth.signUp({
+                  email,
+                  password: ownerPassword,
+                  options: { data: { signup_role: "owner", invitation_token: invitation.token, full_name: name, username: normalizedUsername } },
+                });
+                const { data: signIn, error: signInError } = await isolated.auth.signInWithPassword({ email, password: ownerPassword });
+                if (signInError || !signIn.user) throw signUpError ?? signInError ?? new Error("Sign-in could not be verified.");
+                const { data: member, error: memberError } = await supabase.from("profiles")
+                  .select("id")
+                  .eq("id", signIn.user.id)
+                  .eq("organization_id", profile.organization_id)
+                  .eq("role", "owner")
+                  .eq("is_active", true)
+                  .eq("approval_status", "approved")
+                  .maybeSingle();
+                if (memberError) throw memberError;
+                if (!member) throw new Error("The new account is not an active Owner in this organization.");
+                setOwnerInvitation(null);
+                setOwnerName("");
+                setOwnerUsername("");
+                setOwnerEmail("");
+                setOwnerPassword("");
+                setOwnerMessage("Owner account created and sign-in verified.");
+                await queryClient.invalidateQueries({ queryKey: ["team"] });
+              } catch (reason) {
+                console.error("Owner account creation could not be verified:", reason);
+                setError(publicError(reason, "Owner creation or sign-in could not be verified. Check the team list before retrying, and confirm the latest database migration is applied."));
+              } finally {
+                setOwnerBusy(false);
               }
-              const invitation = Array.isArray(data) ? data[0] : null;
-              if (!invitation) {
-                setError("The invitation was not created.");
-                return;
-              }
-              const link = `${window.location.origin}/register?owner_invitation=${encodeURIComponent(invitation.activation_token)}&email=${encodeURIComponent(ownerEmail.trim())}`;
-              setOwnerInvitation(link);
-              setOwnerName("");
-              setOwnerUsername("");
-              setOwnerEmail("");
-              await queryClient.invalidateQueries({ queryKey: ["team"] });
             })();
           }}
         >
           <div className="surface-heading">
-            <div><h2>Invite another Owner</h2><p>The new account will join this company immediately, with a separate name and login.</p></div>
+            <div><h2>Create another Owner</h2><p>Create a separate login for this company and share the password securely.</p></div>
             <button type="button" className="icon-button" onClick={() => setShowOwnerForm(false)} aria-label="Close"><X size={17} /></button>
           </div>
           <div className="form-grid form-grid--three">
-            <label className="field"><span>Full name</span><input required value={ownerName} onChange={(event) => setOwnerName(event.target.value)} /></label>
-            <label className="field"><span>Username</span><input required value={ownerUsername} onChange={(event) => setOwnerUsername(event.target.value)} /></label>
-            <label className="field"><span>Email address</span><input required type="email" value={ownerEmail} onChange={(event) => setOwnerEmail(event.target.value)} /></label>
+            <label className="field"><span>Full name</span><input disabled={ownerBusy} required value={ownerName} onChange={(event) => setOwnerName(event.target.value)} /></label>
+            <label className="field"><span>Username</span><input disabled={ownerBusy} required value={ownerUsername} onChange={(event) => setOwnerUsername(event.target.value)} /></label>
+            <label className="field"><span>Email address</span><input disabled={ownerBusy} required type="email" value={ownerEmail} onChange={(event) => setOwnerEmail(event.target.value)} /></label>
+            <label className="field"><span>Password</span><input disabled={ownerBusy} required type="password" autoComplete="new-password" minLength={8} value={ownerPassword} onChange={(event) => setOwnerPassword(event.target.value)} /></label>
           </div>
-          {ownerInvitation && (
-            <p className="form-success" role="status">
-              Owner activation link: <a href={ownerInvitation}>{ownerInvitation}</a>
-            </p>
-          )}
-          <button className="button button--primary" disabled={ownerBusy}>{ownerBusy ? "Creating invitation…" : "Create Owner invitation"}</button>
+          {ownerMessage && <p className="form-success" role="status">{ownerMessage}</p>}
+          <button className="button button--primary" disabled={ownerBusy}>{ownerBusy ? "Creating Owner…" : "Create Owner"}</button>
         </form>
       )}
       <section className="surface-card table-card">

@@ -104,7 +104,7 @@ export function CustomersPage() {
     <>
       <PageIntro eyebrow="SHARED CUSTOMER LEDGER" title="Customers & Madeni" description="Debt is shared across branches. Repayments are recorded after external receipt and allocated to the oldest outstanding debt."
         actions={<button className="button button--primary" onClick={() => setShowForm((open) => !open)}><Plus size={17} /> Register customer</button>} />
-      {error && <QueryError message={error} />}
+      {error && !newDebt && <QueryError message={error} />}
       {(customersQuery.isError || debtsQuery.isError) && <QueryError />}
       {showForm && <form className="surface-card inline-form" onSubmit={(event) => { event.preventDefault(); createCustomer.mutate(); }}>
         <div className="surface-heading"><div><h2>New customer</h2><p>Phone numbers are normalized for duplicate detection.</p></div><button type="button" className="icon-button" onClick={() => setShowForm(false)} aria-label="Close"><X size={17} /></button></div>
@@ -121,6 +121,7 @@ export function CustomersPage() {
           <label className="field"><span>Branch</span><select value={debtBranchId || selectedBranchId || branches[0]?.id || ""} onChange={(event) => setDebtBranchId(event.target.value)}>{branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select></label>
           <label className="field"><span>Due date (optional)</span><input type="date" value={debtDueDate} onChange={(event) => setDebtDueDate(event.target.value)} /></label>
           <label className="field"><span>Note (optional)</span><input value={debtNote} onChange={(event) => setDebtNote(event.target.value)} /></label>
+          {error && <p className="form-error" role="alert">{error}</p>}
           <button className="button button--primary button--wide" disabled={addDebt.isPending} onClick={() => addDebt.mutate()}>{addDebt.isPending ? "Saving…" : "Add Madeni"}</button>
         </section>
       </div>}
@@ -142,7 +143,7 @@ export function CustomersPage() {
             {customers.map((customer) => <tr key={customer.id}><td><strong>{customer.full_name}</strong></td><td>{customer.phone_normalized ?? "—"}</td>
               <td>{formatTzs(debtTotals.get(customer.id) ?? 0)}</td>
               <td>{(debtTotals.get(customer.id) ?? 0) > 0 ? <button className="table-link" onClick={() => setRepayment({ id: customer.id, name: customer.full_name })}>Record repayment</button> : <span className="muted">No debt</span>}
-                {profile.role === "owner" && <> <button className="table-link" onClick={() => { setDebtTransactionId(crypto.randomUUID()); setNewDebt({ id: customer.id, name: customer.full_name }); }}>Add Madeni</button></>}</td>
+                {profile.role === "owner" && <> <button className="table-link" onClick={() => { setError(null); setDebtTransactionId(crypto.randomUUID()); setNewDebt({ id: customer.id, name: customer.full_name }); }}>Add Madeni</button></>}</td>
             </tr>)}
           </tbody></table></div>
         ) : <EmptyState icon={Users} title="No customer accounts" detail="Register a customer to create a shared profile or record a credit sale." />}
