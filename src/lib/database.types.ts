@@ -213,7 +213,7 @@ export interface CustomerDebtRecord {
   organization_id: string;
   customer_id: string;
   branch_id: string;
-  sale_id: string;
+  sale_id: string | null;
   original_amount: string;
   outstanding_amount: string;
   due_date: string | null;
@@ -383,6 +383,21 @@ export interface Database {
           p_branch_id: string | null;
           p_amount: number;
           p_method: SettlementMethod;
+          p_client_transaction_id: string;
+        };
+        Returns: string;
+      };
+      update_my_profile: {
+        Args: { p_full_name: string; p_username: string; p_phone?: string | null };
+        Returns: undefined;
+      };
+      add_customer_debt: {
+        Args: {
+          p_customer_id: string;
+          p_branch_id: string;
+          p_amount: number;
+          p_due_date?: string | null;
+          p_note?: string | null;
           p_client_transaction_id: string;
         };
         Returns: string;

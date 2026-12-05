@@ -6,6 +6,7 @@ export interface WorkspaceContext {
   branches: Branch[];
   selectedBranchId: string | null;
   setSelectedBranchId: (branchId: string | null) => void;
+  refreshProfile: () => Promise<void>;
 }
 
 export function useWorkspace(): WorkspaceContext {

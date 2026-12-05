@@ -4,7 +4,8 @@ import { RotateCcw, Search, Warehouse } from "lucide-react";
 import type { CrossBranchStockRecord } from "../../lib/database.types";
 import { supabase } from "../../lib/supabase";
 import type { StockTransferItemRecord, StockTransferRecord } from "../../lib/database.types";
-import { EmptyState, PageIntro, QueryError } from "../shared";
+import { EmptyState, PageIntro, QueryError, publicError } from "../shared";
+import { STOCK_LEVELS_KEY } from "../stock-levels";
 import { useWorkspace } from "../workspace-context";
 
 export function InventoryPage() {
@@ -90,7 +91,8 @@ export function InventoryPage() {
       if (!transferId) throw new Error("The transfer could not be created.");
       const { error: dispatchError } = await supabase.rpc("dispatch_stock_transfer", { p_transfer_id: transferId });
       if (dispatchError) throw dispatchError;
-      return `${quantity} units dispatched to the selected branch.`;
+      const branchName = branches.find((branch) => branch.id === destinationBranchId)?.name ?? "the selected branch";
+      return `${quantity} units dispatched to ${branchName}. Warehouse stock was reduced and the branch stock increased.`;
     },
     onSuccess: async (message) => {
       setTransferError(null);
@@ -100,9 +102,11 @@ export function InventoryPage() {
         queryClient.invalidateQueries({ queryKey: ["cross-branch-stock"] }),
         queryClient.invalidateQueries({ queryKey: ["products"] }),
         queryClient.invalidateQueries({ queryKey: ["dashboard"] }),
+        queryClient.invalidateQueries({ queryKey: STOCK_LEVELS_KEY }),
+        queryClient.invalidateQueries({ queryKey: ["incoming-transfers"] }),
       ]);
     },
-    onError: (error) => setTransferError(error instanceof Error ? error.message : "The transfer could not be completed."),
+    onError: (error) => setTransferError(publicError(error, "The transfer could not be completed.")),
   });
   const incomingTransfersQuery = useQuery({
     queryKey: ["incoming-transfers", profile.branch_id],
@@ -179,7 +183,7 @@ export function InventoryPage() {
       {profile.role === "owner" && (
         <section className="surface-card transfer-card">
           <div className="surface-heading">
-            <div><h2>Distribute from central warehouse</h2><p>Create an actual dispatch. Branch sellable stock increases only after receiving confirmation.</p></div>
+            <div><h2>Distribute from central warehouse</h2><p>Dispatch reduces warehouse stock and adds the goods to the selected branch immediately.</p></div>
           </div>
           <form className="distribution-form" onSubmit={(event) => { event.preventDefault(); setTransferError(null); setTransferMessage(null); transferMutation.mutate(); }}>
             <label className="field"><span>Destination branch</span><select required value={destinationBranchId} onChange={(event) => setDestinationBranchId(event.target.value)}><option value="">Select branch…</option>{branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select></label>

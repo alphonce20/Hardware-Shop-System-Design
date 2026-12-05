@@ -17,6 +17,12 @@ export function CustomersPage() {
   const [repayment, setRepayment] = useState<{ id: string; name: string } | null>(null);
   const [repaymentAmount, setRepaymentAmount] = useState("");
   const [repaymentMethod, setRepaymentMethod] = useState<SettlementMethod>("cash");
+  const [newDebt, setNewDebt] = useState<{ id: string; name: string } | null>(null);
+  const [debtAmount, setDebtAmount] = useState("");
+  const [debtDueDate, setDebtDueDate] = useState("");
+  const [debtNote, setDebtNote] = useState("");
+  const [debtBranchId, setDebtBranchId] = useState("");
+  const [debtTransactionId, setDebtTransactionId] = useState("");
   const [error, setError] = useState<string | null>(null);
   const customersQuery = useQuery({
     queryKey: ["customers"],
@@ -67,6 +73,26 @@ export function CustomersPage() {
     onSuccess: async () => { setRepayment(null); setRepaymentAmount(""); setError(null); await refresh(); },
     onError: (reason) => setError(publicError(reason, "Repayment was not recorded. No funds were moved.")),
   });
+  const addDebt = useMutation({
+    mutationFn: async () => {
+      if (!supabase || !newDebt) throw new Error("Select a customer.");
+      const amount = parseTzsInput(debtAmount);
+      if (!amount || Number(amount) <= 0) throw new Error("invalid_debt_amount");
+      const branchId = debtBranchId || selectedBranchId || branches[0]?.id;
+      if (!branchId) throw new Error("Select a branch.");
+      const { error: debtError } = await supabase.rpc("add_customer_debt", {
+        p_customer_id: newDebt.id,
+        p_branch_id: branchId,
+        p_amount: Number(amount),
+        p_due_date: debtDueDate || null,
+        p_note: debtNote.trim() || null,
+        p_client_transaction_id: debtTransactionId,
+      });
+      if (debtError) throw debtError;
+    },
+    onSuccess: async () => { setNewDebt(null); setDebtAmount(""); setDebtDueDate(""); setDebtNote(""); setError(null); await refresh(); },
+    onError: (reason) => setError(publicError(reason, "Madeni was not added. Check the amount and try again.")),
+  });
   const customers = customersQuery.data ?? [];
   const debts = debtsQuery.data ?? [];
   const debtTotals = debts.reduce((totals, debt) => {
@@ -87,6 +113,17 @@ export function CustomersPage() {
           <label className="field"><span>Email (optional)</span><input type="email" value={email} onChange={(event) => setEmail(event.target.value)} /></label></div>
         <button className="button button--primary" disabled={createCustomer.isPending}>{createCustomer.isPending ? "Saving…" : "Save customer"}</button>
       </form>}
+      {newDebt && <div className="modal-backdrop" role="presentation" onClick={() => setNewDebt(null)}>
+        <section className="dialog-card" role="dialog" aria-modal="true" aria-labelledby="debt-dialog-title" onClick={(event) => event.stopPropagation()}>
+          <button className="dialog-close icon-button" onClick={() => setNewDebt(null)} aria-label="Close"><X size={17} /></button>
+          <span className="dialog-icon"><WalletCards size={21} /></span><h2 id="debt-dialog-title">Add Madeni</h2><p>{newDebt.name} · Adds an amount owed to the shared customer ledger.</p>
+          <label className="field"><span>Amount owed (TZS)</span><input autoFocus type="number" min="0.01" step="0.01" value={debtAmount} onChange={(event) => setDebtAmount(event.target.value)} required /></label>
+          <label className="field"><span>Branch</span><select value={debtBranchId || selectedBranchId || branches[0]?.id || ""} onChange={(event) => setDebtBranchId(event.target.value)}>{branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}</select></label>
+          <label className="field"><span>Due date (optional)</span><input type="date" value={debtDueDate} onChange={(event) => setDebtDueDate(event.target.value)} /></label>
+          <label className="field"><span>Note (optional)</span><input value={debtNote} onChange={(event) => setDebtNote(event.target.value)} /></label>
+          <button className="button button--primary button--wide" disabled={addDebt.isPending} onClick={() => addDebt.mutate()}>{addDebt.isPending ? "Saving…" : "Add Madeni"}</button>
+        </section>
+      </div>}
       {repayment && <div className="modal-backdrop" role="presentation" onClick={() => { setRepayment(null); }}>
         <section className="dialog-card" role="dialog" aria-modal="true" aria-labelledby="dialog-title" onClick={(event) => event.stopPropagation()}>
           <button className="dialog-close icon-button" onClick={() => { setRepayment(null); }} aria-label="Close"><X size={17} /></button>
@@ -104,7 +141,8 @@ export function CustomersPage() {
           <div className="table-scroll"><table><thead><tr><th>Customer</th><th>Phone</th><th>Outstanding</th><th>Action</th></tr></thead><tbody>
             {customers.map((customer) => <tr key={customer.id}><td><strong>{customer.full_name}</strong></td><td>{customer.phone_normalized ?? "—"}</td>
               <td>{formatTzs(debtTotals.get(customer.id) ?? 0)}</td>
-              <td>{(debtTotals.get(customer.id) ?? 0) > 0 ? <button className="table-link" onClick={() => setRepayment({ id: customer.id, name: customer.full_name })}>Record repayment</button> : <span className="muted">No debt</span>}</td>
+              <td>{(debtTotals.get(customer.id) ?? 0) > 0 ? <button className="table-link" onClick={() => setRepayment({ id: customer.id, name: customer.full_name })}>Record repayment</button> : <span className="muted">No debt</span>}
+                {profile.role === "owner" && <> <button className="table-link" onClick={() => { setDebtTransactionId(crypto.randomUUID()); setNewDebt({ id: customer.id, name: customer.full_name }); }}>Add Madeni</button></>}</td>
             </tr>)}
           </tbody></table></div>
         ) : <EmptyState icon={Users} title="No customer accounts" detail="Register a customer to create a shared profile or record a credit sale." />}

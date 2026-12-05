@@ -74,6 +74,13 @@ export function publicError(error: unknown, fallback: string): string {
     invalid_owner_invitation: "This Owner invitation is invalid or has expired.",
     valid_email_required: "A valid email address is required.",
     insufficient_warehouse_stock: "There is not enough stock in the central warehouse.",
+    valid_full_name_required: "Enter your full name (at least 2 characters).",
+    valid_username_required: "Use a username with at least 3 letters or numbers.",
+    username_taken: "That username is already in use. Choose another.",
+    invalid_phone_number: "Enter a valid phone number.",
+    invalid_debt_amount: "Enter an amount greater than zero.",
+    customer_not_found: "Customer not found.",
+    transfer_not_found: "The transfer could not be found.",
     authorized_location_required: "The central warehouse or destination branch is not configured.",
   };
   const matched = Object.entries(messages).find(([key]) => message.includes(key));

@@ -54,9 +54,12 @@ import { CustomersPage } from "./pages/customers";
 import { AlertsPage } from "./pages/alerts";
 import { SuppliersPage } from "./pages/suppliers";
 import { TeamPage } from "./pages/team";
+import { AccountPage } from "./pages/account";
 import { useStockLevels } from "./stock-levels";
 import { PreferenceControls, PreferencesProvider } from "./preferences";
 import { PendingApprovalScreen, RegisterPage } from "./pages/register";
+
+const PROFILE_COLUMNS = "id, organization_id, full_name, username, normalized_username, email, phone, role, branch_id, is_active, approval_status";
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 30_000, retry: 1, refetchOnWindowFocus: true } },
@@ -82,6 +85,7 @@ interface AuthState {
   profileError: string | null;
   authNotice: string | null;
   acceptSession: (session: NonNullable<AuthState["session"]>) => void;
+  refreshProfile: () => Promise<void>;
   signOut: () => Promise<void>;
 }
 
@@ -190,7 +194,7 @@ function AuthProvider({ children }: { children: React.ReactNode }) {
     setProfileError(null);
     client
       .from("profiles")
-      .select("id, organization_id, full_name, username, normalized_username, email, phone, role, branch_id, is_active, approval_status")
+      .select(PROFILE_COLUMNS)
       .eq("id", session.user.id)
       .maybeSingle()
       .then(({ data, error }) => {
@@ -222,6 +226,12 @@ function AuthProvider({ children }: { children: React.ReactNode }) {
       profileError,
       authNotice,
       acceptSession: applySession,
+      refreshProfile: async () => {
+        if (!supabase || !session?.user.id) return;
+        const { data, error } = await supabase.from("profiles").select(PROFILE_COLUMNS).eq("id", session.user.id).maybeSingle();
+        if (error) throw error;
+        if (data) setProfile(data);
+      },
       signOut: async () => {
         if (!supabase) return;
         const { error } = await supabase.auth.signOut();
@@ -258,6 +268,7 @@ function App() {
                   <Route path="/customers" element={<CustomersPage />} />
                   <Route path="/suppliers" element={<OwnerOnly><SuppliersPage /></OwnerOnly>} />
                   <Route path="/team" element={<OwnerOnly><TeamPage /></OwnerOnly>} />
+                  <Route path="/account" element={<AccountPage />} />
                 </Route>
               </Route>
               <Route path="*" element={<RootRedirect />} />
@@ -401,7 +412,9 @@ function LoginPage() {
         const msg = signInError.message.toLowerCase();
         setError(signInError.status === 429 || msg.includes("rate limit")
           ? "Too many sign-in attempts. Wait a few minutes before trying again."
-          : signInError.status === 400 || signInError.status === 401
+          : signInError.code === "email_not_confirmed"
+            ? "This email is not confirmed yet. Confirm it from your inbox, or ask the Owner to approve your account."
+            : signInError.status === 400 || signInError.status === 401
             ? "The email, username or password is incorrect."
             : "Sign-in service is unavailable. Check your connection and Supabase project status, then try again.");
         return;
@@ -550,7 +563,7 @@ function InitialSetupPage() {
 }
 
 function WorkspaceLayout() {
-  const { profile, signOut } = useAuth();
+  const { profile, signOut, refreshProfile } = useAuth();
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [selectedBranchId, setSelectedBranchId] = useState<string | null>(null);
@@ -567,7 +580,7 @@ function WorkspaceLayout() {
   const stockLevels = useStockLevels();
   const alertCount = (stockLevels.data ?? []).filter((level) => level.status !== "ok").length;
   const branches = branchQuery.data ?? [];
-  const title = navItems.find((item) => item.to === location.pathname)?.label ?? "Workspace";
+  const title = location.pathname === "/account" ? "My account" : navItems.find((item) => item.to === location.pathname)?.label ?? "Workspace";
 
   if (!profile) return <LoadingScreen />;
 
@@ -622,7 +635,7 @@ function WorkspaceLayout() {
             ) : (
               <span className="operator-branch"><Building2 size={15} />{branches.find((branch) => branch.id === profile.branch_id)?.name ?? "Assigned branch"}</span>
             )}
-            <div className="user-chip"><span>{profile.full_name.split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase()}</span><div><b>{profile.full_name}</b><small>{profile.role === "owner" ? "Owner" : "Branch operator"}</small></div></div>
+            <Link className="user-chip" to="/account" aria-label="Edit my account"><span>{profile.full_name.split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase()}</span><div><b>{profile.full_name}</b><small>{profile.role === "owner" ? "Owner" : "Branch operator"}</small></div></Link>
           </div>
         </header>
         <main className="workspace-content">
@@ -631,6 +644,7 @@ function WorkspaceLayout() {
             branches,
             selectedBranchId: profile.role === "owner" ? selectedBranchId : profile.branch_id,
             setSelectedBranchId,
+            refreshProfile,
           } satisfies WorkspaceContext} />
         </main>
       </div>
