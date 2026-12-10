@@ -166,9 +166,12 @@ export function createDemoClient(storage: Storage = globalThis.localStorage ?? m
       mobile_collected_today: centsToString(settled((method) => MOBILE_METHODS.includes(method))),
       bank_collected_today: centsToString(settled((method) => method === "bank_transfer")),
       new_debt_today: centsToString(todays.reduce((sum, sale) => sum + toCents(sale.credit_amount), 0)),
+      debt_repayments_today: "0.00",
+      credit_sales_today: centsToString(todays.reduce((sum, sale) => sum + toCents(sale.credit_amount), 0)),
       outstanding_debt: centsToString(debts.reduce((sum, debt) => sum + toCents(debt.outstanding_amount), 0)),
       gross_profit_today: profile.role === "owner" ? centsToString(salesTotal - todays.reduce((sum, sale) => sum + sale.cost_cents, 0)) : null,
       operating_expenses_today: profile.role === "owner" ? "0.00" : null,
+      cash_expenses_today: "0.00",
     };
   }
 

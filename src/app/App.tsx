@@ -20,6 +20,7 @@ import {
   LogOut,
   Menu,
   PackagePlus,
+  ReceiptText,
   ShieldCheck,
   ShoppingCart,
   Store,
@@ -41,8 +42,8 @@ import {
   useNavigate,
 } from "react-router-dom";
 import type { Branch, Profile } from "../lib/database.types";
+import { restoreAuthSession } from "../lib/auth-session";
 import { initializeSupabase, isSupabaseConfigured, supabase } from "../lib/supabase";
-import { monitorInactivity, remainingInactivityTime, sessionActivityKey } from "../lib/session-inactivity";
 import { Brand, LoadingScreen, publicError } from "./shared";
 import type { WorkspaceContext } from "./workspace-context";
 import { DashboardPage } from "./pages/dashboard";
@@ -55,6 +56,7 @@ import { AlertsPage } from "./pages/alerts";
 import { SuppliersPage } from "./pages/suppliers";
 import { TeamPage } from "./pages/team";
 import { AccountPage } from "./pages/account";
+import { ExpensesPage } from "./pages/expenses";
 import { useStockLevels } from "./stock-levels";
 import { PreferenceControls, PreferencesProvider } from "./preferences";
 import { PendingApprovalScreen, RegisterPage } from "./pages/register";
@@ -73,6 +75,7 @@ const navItems: Array<{ to: string; label: string; icon: typeof Users; ownerOnly
   { to: "/inventory", label: "Inventory", icon: Warehouse },
   { to: "/alerts", label: "Stock alerts", icon: Bell },
   { to: "/customers", label: "Customers & Madeni", icon: Users },
+  { to: "/expenses", label: "Daily expenses", icon: ReceiptText },
   { to: "/suppliers", label: "Suppliers & purchases", icon: Truck, ownerOnly: true },
   { to: "/team", label: "Team & approvals", icon: UserCheck, ownerOnly: true },
 ];
@@ -86,6 +89,7 @@ interface AuthState {
   authNotice: string | null;
   acceptSession: (session: NonNullable<AuthState["session"]>) => void;
   refreshProfile: () => Promise<void>;
+  retryProfile: () => void;
   signOut: () => Promise<void>;
 }
 
@@ -100,86 +104,37 @@ function useAuth(): AuthState {
 function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<AuthState["session"]>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [profileLoading, setProfileLoading] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
-  const expiring = useRef(false);
-
-  function expireSession(reason: "inactive" | "error") {
-    const client = supabase;
-    if (!client || expiring.current) return;
-    expiring.current = true;
-    setLoading(true);
-    setSession(null);
-    setProfile(null);
-    queryClient.clear();
-    setAuthNotice(reason === "inactive"
-      ? "Your session expired after one hour of inactivity. Please sign in again."
-      : "Your session could not be checked. Please sign in again.");
-    // Supabase auth callbacks must not await another auth operation.
-    setTimeout(() => {
-      void client.auth.signOut({ scope: "local" }).then(({ error }) => {
-        if (error) {
-          console.error("Could not revoke the inactive session:", error);
-          setAuthNotice("Your session was locked, but sign out failed. Check your connection and sign in again.");
-        }
-      }).catch((error: unknown) => {
-        console.error("Could not revoke the inactive session:", error);
-        setAuthNotice("Your session was locked, but sign out failed. Check your connection and sign in again.");
-      }).finally(() => {
-        expiring.current = false;
-        setLoading(false);
-      });
-    }, 0);
-  }
+  const [initializationError, setInitializationError] = useState(false);
+  const [authAttempt, setAuthAttempt] = useState(0);
+  const [profileAttempt, setProfileAttempt] = useState(0);
+  const sessionUserId = useRef<string | null>(null);
 
   function applySession(nextSession: AuthState["session"]) {
-    if (expiring.current) return;
-    if (nextSession) {
-      try {
-        const key = sessionActivityKey(nextSession.access_token);
-        if (remainingInactivityTime(localStorage, key) === 0) {
-          expireSession("inactive");
-          return;
-        }
-      } catch (error) {
-        console.error("Could not check session inactivity:", error);
-        expireSession("error");
-        return;
-      }
-    }
-    if (nextSession && nextSession.user.id !== session?.user.id) setProfileLoading(true);
-    setSession(nextSession);
-    if (!nextSession) {
+    const nextUserId = nextSession?.user.id ?? null;
+    if (nextUserId !== sessionUserId.current) {
+      sessionUserId.current = nextUserId;
       setProfile(null);
+      setProfileError(null);
+      setProfileLoading(Boolean(nextUserId));
       queryClient.clear();
     }
+    setSession(nextSession);
+    setInitializationError(false);
+    setLoading(false);
   }
 
   useEffect(() => {
-    const client = supabase;
-    if (!client || !session) return;
-    const { data: authListener } = client.auth.onAuthStateChange((_event, nextSession) => {
-      applySession(nextSession);
-      if (!nextSession) {
-        setProfileError(null);
-      }
+    const client = initializeSupabase();
+    return restoreAuthSession(client.auth, applySession, (error) => {
+      console.error("Could not restore the authentication session:", error);
+      setInitializationError(true);
+      setLoading(false);
     });
-
-    return () => {
-      authListener.subscription.unsubscribe();
-    };
-  }, [Boolean(session)]);
-
-  const activityKey = session ? sessionActivityKey(session.access_token) : null;
-  useEffect(() => {
-    if (!activityKey) return;
-    return monitorInactivity(activityKey, () => expireSession("inactive"), (error) => {
-      console.error("Could not monitor session inactivity:", error);
-      expireSession("error");
-    });
-  }, [activityKey]);
+  }, [authAttempt]);
 
   useEffect(() => {
     const client = supabase;
@@ -192,30 +147,36 @@ function AuthProvider({ children }: { children: React.ReactNode }) {
     let active = true;
     setProfileLoading(true);
     setProfileError(null);
-    client
+    const userId = session.user.id;
+    Promise.resolve(client
       .from("profiles")
       .select(PROFILE_COLUMNS)
-      .eq("id", session.user.id)
-      .maybeSingle()
+      .eq("id", userId)
+      .maybeSingle())
       .then(({ data, error }) => {
-        if (!active) return;
+        if (!active || sessionUserId.current !== userId) return;
         if (error) {
           setProfileError("Your account could not be verified. Check your connection or contact the Owner.");
           setProfile(null);
         } else {
           setProfile(data);
           if (data && !data.is_active && data.approval_status !== "pending") {
-            void client.auth.signOut();
             setProfileError(data.approval_status === "rejected" ? "This registration was declined by the Owner." : "This account is inactive. Contact the Owner for access.");
           }
         }
+        setProfileLoading(false);
+      }).catch((error: unknown) => {
+        if (!active || sessionUserId.current !== userId) return;
+        console.error("Could not load the account profile:", error);
+        setProfileError("Your account could not be verified. Check your connection or contact the Owner.");
+        setProfile(null);
         setProfileLoading(false);
       });
 
     return () => {
       active = false;
     };
-  }, [session?.user.id]);
+  }, [session?.user.id, profileAttempt]);
 
   const value = useMemo<AuthState>(
     () => ({
@@ -226,11 +187,16 @@ function AuthProvider({ children }: { children: React.ReactNode }) {
       profileError,
       authNotice,
       acceptSession: applySession,
+      retryProfile: () => {
+        setProfileLoading(true);
+        setProfileAttempt((attempt) => attempt + 1);
+      },
       refreshProfile: async () => {
         if (!supabase || !session?.user.id) return;
-        const { data, error } = await supabase.from("profiles").select(PROFILE_COLUMNS).eq("id", session.user.id).maybeSingle();
+        const userId = session.user.id;
+        const { data, error } = await supabase.from("profiles").select(PROFILE_COLUMNS).eq("id", userId).maybeSingle();
         if (error) throw error;
-        if (data) setProfile(data);
+        if (data && sessionUserId.current === userId) setProfile(data);
       },
       signOut: async () => {
         if (!supabase) return;
@@ -242,6 +208,18 @@ function AuthProvider({ children }: { children: React.ReactNode }) {
     [session, profile, loading, profileLoading, profileError, authNotice],
   );
 
+  if (initializationError) {
+    return <main className="setup-screen"><section className="setup-card">
+      <Brand />
+      <h1>Unable to restore your session</h1>
+      <p role="alert">Check your connection and try again. Your saved session has not been deliberately cleared.</p>
+      <button className="button button--primary" onClick={() => {
+        setInitializationError(false);
+        setLoading(true);
+        setAuthAttempt((attempt) => attempt + 1);
+      }}>Retry</button>
+    </section></main>;
+  }
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
@@ -266,6 +244,7 @@ function App() {
                   <Route path="/inventory" element={<InventoryPage />} />
                   <Route path="/alerts" element={<AlertsPage />} />
                   <Route path="/customers" element={<CustomersPage />} />
+                  <Route path="/expenses" element={<ExpensesPage />} />
                   <Route path="/suppliers" element={<OwnerOnly><SuppliersPage /></OwnerOnly>} />
                   <Route path="/team" element={<OwnerOnly><TeamPage /></OwnerOnly>} />
                   <Route path="/account" element={<AccountPage />} />
@@ -302,8 +281,9 @@ function ConfigurationNotice() {
 }
 
 function GuestRoute({ children }: { children: React.ReactNode }) {
-  const { session, profile, loading, profileLoading } = useAuth();
+  const { session, profile, loading, profileLoading, profileError } = useAuth();
   if (loading || (session && profileLoading)) return <LoadingScreen />;
+  if (session && profileError) return <AccessError message={profileError} />;
   if (session) return <Navigate to={profile ? "/dashboard" : "/setup"} replace />;
   return <>{children}</>;
 }
@@ -314,9 +294,10 @@ function RegistrationRoute() {
 }
 
 function SessionRoute({ children }: { children: React.ReactNode }) {
-  const { session, loading, profileLoading, profile } = useAuth();
+  const { session, loading, profileLoading, profile, profileError } = useAuth();
   if (loading || (session && profileLoading)) return <LoadingScreen />;
   if (!session) return <Navigate to="/login" replace />;
+  if (profileError) return <AccessError message={profileError} />;
   if (profile) return <Navigate to="/dashboard" replace />;
   return <>{children}</>;
 }
@@ -326,7 +307,7 @@ function ProfileRoute() {
   const location = useLocation();
   if (loading || profileLoading) return <LoadingScreen />;
   if (!session) return <Navigate to="/login" replace state={{ from: location.pathname }} />;
-  if (profileError && !profile) {
+  if (profileError) {
     return <AccessError message={profileError} />;
   }
   if (!profile) return <Navigate to="/setup" replace />;
@@ -340,14 +321,15 @@ function OwnerOnly({ children }: { children: React.ReactNode }) {
 }
 
 function RootRedirect() {
-  const { session, profile, loading, profileLoading } = useAuth();
+  const { session, profile, loading, profileLoading, profileError } = useAuth();
   if (loading || profileLoading) return <LoadingScreen />;
   if (!session) return <Navigate to="/login" replace />;
+  if (profileError) return <AccessError message={profileError} />;
   return <Navigate to={profile ? "/dashboard" : "/setup"} replace />;
 }
 
 function AccessError({ message }: { message: string }) {
-  const { signOut } = useAuth();
+  const { signOut, retryProfile } = useAuth();
   const [error, setError] = useState<string | null>(null);
   return (
     <main className="setup-screen">
@@ -357,6 +339,7 @@ function AccessError({ message }: { message: string }) {
         <h1>We could not verify your account</h1>
         <p role="alert">{message}</p>
         {error && <p className="form-error" role="alert">{error}</p>}
+        <button className="button button--primary" onClick={retryProfile}>Try again</button>
         <button className="button button--primary" onClick={() => void signOut().catch(() => setError("Sign out failed. Please reload and try again."))}>
           Return to sign in
         </button>

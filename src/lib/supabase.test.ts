@@ -21,7 +21,9 @@ describe("Supabase configuration", () => {
     expect(config.isSupabaseConfigured).toBe(true);
     expect(createClient).not.toHaveBeenCalled();
     config.initializeSupabase();
-    expect(createClient).toHaveBeenCalledWith("https://example.supabase.co", "publishable", expect.any(Object));
+    expect(createClient).toHaveBeenCalledWith("https://example.supabase.co", "publishable", {
+      auth: { autoRefreshToken: true, persistSession: true, detectSessionInUrl: true },
+    });
     config.initializeSupabase();
     expect(createClient).toHaveBeenCalledOnce();
   });

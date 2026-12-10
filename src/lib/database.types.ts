@@ -108,9 +108,45 @@ export interface DashboardSummary {
   mobile_collected_today: string;
   bank_collected_today: string;
   new_debt_today: string;
+  debt_repayments_today: string;
+  credit_sales_today: string;
   outstanding_debt: string;
   gross_profit_today: string | null;
   operating_expenses_today: string | null;
+  cash_expenses_today: string;
+}
+
+export interface ExpenseCategoryRecord {
+  id: string;
+  organization_id: string;
+  name: string;
+  is_active: boolean;
+  created_by: string;
+  created_at: string;
+}
+
+export interface DailyExpenseRecord {
+  id: string;
+  organization_id: string;
+  branch_id: string;
+  category_id: string;
+  reference_number: string;
+  expense_date: string;
+  description: string;
+  amount: string;
+  payment_method: "cash" | "mpesa" | "mixx_by_yas" | "tigo_pesa" | "airtel_money" | "halopesa" | "bank_transfer" | "other";
+  paid_to: string | null;
+  receipt_url: string | null;
+  notes: string | null;
+  approval_status: "pending" | "approved" | "rejected" | "cancelled";
+  approved_by: string | null;
+  approved_at: string | null;
+  rejection_reason: string | null;
+  recorded_by: string;
+  client_transaction_id: string;
+  cancelled_at: string | null;
+  cancellation_reason: string | null;
+  created_at: string;
 }
 
 export interface SaleRecord {
@@ -242,6 +278,8 @@ export interface Database {
       supplier_purchases: Table<SupplierPurchaseRecord>;
       stock_transfers: Table<StockTransferRecord>;
       stock_transfer_items: Table<StockTransferItemRecord>;
+      expense_categories: Table<ExpenseCategoryRecord>;
+      daily_expenses: Table<DailyExpenseRecord>;
     };
     Views: Record<string, never>;
     Functions: {
@@ -405,6 +443,29 @@ export interface Database {
       get_cross_branch_stock: {
         Args: { p_search?: string };
         Returns: CrossBranchStockRecord[];
+      };
+      record_daily_expense: {
+        Args: {
+          p_branch_id: string | null;
+          p_category_id: string;
+          p_expense_date: string;
+          p_description: string;
+          p_amount: number;
+          p_payment_method: DailyExpenseRecord["payment_method"];
+          p_paid_to?: string | null;
+          p_receipt_url?: string | null;
+          p_notes?: string | null;
+          p_client_transaction_id: string;
+        };
+        Returns: string;
+      };
+      approve_daily_expense: {
+        Args: { p_expense_id: string; p_decision: "approved" | "rejected"; p_reason?: string | null };
+        Returns: undefined;
+      };
+      reverse_daily_expense: {
+        Args: { p_expense_id: string; p_reason: string };
+        Returns: undefined;
       };
     };
     Enums: Record<string, never>;

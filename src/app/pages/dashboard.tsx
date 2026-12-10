@@ -35,6 +35,12 @@ export function DashboardPage() {
           <Metric icon={CircleDollarSign} label="Sales today" value={formatTzs(summary.sales_today)} note={`${summary.transactions_today} completed sales`} tone="green" />
           <Metric icon={WalletCards} label="Cash recorded" value={formatTzs(summary.cash_collected_today)} note="Externally received, recorded here" tone="blue" />
           <Metric icon={ArrowDownLeft} label="Mobile money recorded" value={formatTzs(summary.mobile_collected_today)} note="Recorded settlement only" tone="amber" />
+          <Metric icon={ArrowDownLeft} label="Debt repayments" value={formatTzs(summary.debt_repayments_today)} note="Previously recorded debts collected" tone="amber" />
+          <Metric icon={CircleDollarSign} label="Credit sales today" value={formatTzs(summary.credit_sales_today)} note="Customer Madeni, not collected cash" tone="violet" />
+          <Metric icon={WalletCards} label="Daily expenses" value={formatTzs(summary.operating_expenses_today ?? "0")} note="Approved operating expenses" tone="blue" />
+          <Metric icon={CircleDollarSign} label="Net money movement" value={formatTzs(
+            Number(summary.cash_collected_today) + Number(summary.debt_repayments_today) - Number(summary.cash_expenses_today ?? 0),
+          )} note="Cash collections and repayments less cash expenses" tone="green" />
           <Metric icon={Users} label="Outstanding Madeni" value={formatTzs(summary.outstanding_debt)} note={`New today: ${formatTzs(summary.new_debt_today)}`} tone="violet" />
           {profile.role === "owner" && summary.gross_profit_today !== null && (
             <Metric icon={CircleDollarSign} label="Gross profit" value={formatTzs(summary.gross_profit_today)} note="Sales less recorded cost of goods sold" tone="green" />
