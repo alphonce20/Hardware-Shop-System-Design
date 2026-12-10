@@ -25,7 +25,7 @@ export function InventoryPage() {
   const [dispatched, setDispatched] = useState(true);
   const [received, setReceived] = useState(false);
   const query = useQuery({
-    queryKey: ["cross-branch-stock", search],
+    queryKey: ["cross-branch-stock", profile.id, profile.role, profile.branch_id, search],
     queryFn: async () => {
       if (!supabase) return [];
       const { data, error } = await supabase.rpc("get_cross_branch_stock", { p_search: search.trim() });
@@ -172,7 +172,7 @@ export function InventoryPage() {
     <>
       <PageIntro eyebrow="LOCATION-BASED STOCK" title="Inventory visibility" description="Stock quantities only. Purchase costs and profit data are not included in this view." />
       {query.isError && <QueryError />}
-      {query.data?.length ? (
+      {profile.role === "owner" && query.data?.length ? (
         <section className="inventory-summary-grid" aria-label="Inventory summary">
           <article className="inventory-summary-card"><small>Warehouse stock value</small><strong>{locationNames.filter((name) => /warehouse|godown/i.test(name)).length ? "Location live" : "Not configured"}</strong><span>Central warehouse</span></article>
           <article className="inventory-summary-card"><small>Branch stock value</small><strong>Live</strong><span>{locationNames.filter((name) => !/warehouse|godown/i.test(name)).length} active locations</span></article>
@@ -231,7 +231,7 @@ export function InventoryPage() {
       )}
       <section className="surface-card table-card">
         <div className="surface-heading">
-          <div><h2>Company inventory</h2><p>Consolidated view across the warehouse and every active branch.</p></div>
+          <div><h2>{profile.role === "owner" ? "Company inventory" : "Branch inventory"}</h2><p>{profile.role === "owner" ? "Consolidated view across the warehouse and every active branch." : "Stock at your assigned branch."}</p></div>
           <label className="search-field search-field--compact"><Search size={16} /><input placeholder="Search name or SKU" value={search} onChange={(event) => setSearch(event.target.value)} /></label>
         </div>
         {query.isPending ? <div className="skeleton table-skeleton" /> : query.data?.length ? (
@@ -248,7 +248,7 @@ export function InventoryPage() {
           </div>
         ) : <EmptyState icon={Warehouse} title="No stock records" detail="Stock will appear after the Owner imports products with an opening quantity or records a receipt." />}
       </section>
-      <section className="surface-card distribution-card">
+      {profile.role === "owner" && <section className="surface-card distribution-card">
         <div className="surface-heading">
           <div><h2>Warehouse distribution simulator</h2><p>Illustrative cement dispatch workflow for the 1,000-bag example.</p></div>
           <button className="text-button" type="button" onClick={() => { setBranchAllocations({ "Branch 1": 300, "Branch 2": 250, "Branch 3": 200 }); setDispatched(true); setReceived(false); }}><RotateCcw size={14} /> Reset example</button>
@@ -271,7 +271,7 @@ export function InventoryPage() {
             <div className="distribution-total"><span>Total company stock</span><strong>{remainingWarehouse + (received ? allocated : 0)}</strong><small>bags</small></div>
           </div>
         </div>
-      </section>
+      </section>}
     </>
   );
 }

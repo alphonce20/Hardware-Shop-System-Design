@@ -135,7 +135,7 @@ export function createDemoClient(storage: Storage = globalThis.localStorage ?? m
       case "customers":
         return new DemoQuery(state.customers as unknown as Row[]);
       case "customer_debts":
-        return new DemoQuery(state.debts as unknown as Row[]);
+        return new DemoQuery(scoped(state.debts as unknown as Row[]));
       case "sales":
         return new DemoQuery(
           scoped(state.sales as unknown as Row[]).map(({ customer_id: _c, cost_cents: _k, settlements: _s, ...rest }) => rest),
@@ -292,11 +292,13 @@ export function createDemoClient(storage: Storage = globalThis.localStorage ?? m
           );
         }
         case "get_cross_branch_stock": {
+          if (!profile) return fail("not_authenticated");
           const search = String(args.p_search ?? "").toLowerCase();
           const rows = state.products
             .filter((product) => `${product.record.name} ${product.record.sku}`.toLowerCase().includes(search))
             .flatMap((product) =>
               state.locations.flatMap((location) => {
+                if (profile.role !== "owner" && (!profile.branch_id || location.branchId !== profile.branch_id)) return [];
                 const key = `${location.id}|${product.record.id}`;
                 if (!(key in state.stock)) return [];
                 return [{
@@ -334,10 +336,28 @@ export function createDemoClient(storage: Storage = globalThis.localStorage ?? m
           save();
           return ok(id);
         }
-        case "record_debt_repayment": {
+        case "update_customer_details": {
+          if (!profile) return fail("active_profile_required");
+          const customer = state.customers.find((entry) => entry.id === args.p_customer_id && entry.is_active);
+          if (!customer || (profile.role !== "owner" && !state.debts.some((debt) => debt.customer_id === customer.id && debt.branch_id === profile.branch_id && Number(debt.outstanding_amount) > 0))) return fail("customer_not_found");
+          const fullName = String(args.p_full_name ?? "").trim();
+          const phone = String(args.p_phone ?? "").replace(/[^0-9+]/g, "") || null;
+          if (fullName.length < 2 || fullName.length > 160) return fail("invalid_customer_name");
+          if (phone && phone.length < 9) return fail("invalid_phone_number");
+          if (phone && state.customers.some((entry) => entry.id !== customer.id && entry.phone_normalized === phone)) return fail("duplicate key value");
+          customer.full_name = fullName;
+          customer.phone_normalized = phone;
+          customer.email = String(args.p_email ?? "").trim() || null;
+          save();
+          return ok(null);
+        }
+        case "record_debt_repayment":
+        case "record_scoped_debt_repayment": {
+          if (!profile) return fail("active_profile_required");
+          const debtBranch = profile.role === "owner" ? args.p_debt_branch_id : profile.branch_id;
           let remaining = toCents(args.p_amount as number);
           const open = state.debts
-            .filter((debt) => debt.customer_id === args.p_customer_id && toCents(debt.outstanding_amount) > 0)
+            .filter((debt) => debt.customer_id === args.p_customer_id && (!debtBranch || debt.branch_id === debtBranch) && toCents(debt.outstanding_amount) > 0)
             .sort((a, b) => a.created_at.localeCompare(b.created_at));
           if (remaining > open.reduce((sum, debt) => sum + toCents(debt.outstanding_amount), 0)) return fail("repayment_exceeds_outstanding_debt");
           for (const debt of open) {
@@ -529,7 +549,7 @@ export function createDemoClient(storage: Storage = globalThis.localStorage ?? m
           return ok(rows);
         }
         case "update_product_price": {
-          if (ownerOnly()) return fail("owner_required");
+          if (!profile) return fail("active_profile_required");
           const product = state.products.find((entry) => entry.record.id === args.p_product_id);
           if (!product) return fail("product_not_found");
           const retail = toCents(args.p_retail_price as number);
@@ -561,11 +581,12 @@ export function createDemoClient(storage: Storage = globalThis.localStorage ?? m
           return ok(String(newQuantity / 1000));
         }
         case "delete_product": {
-          if (ownerOnly()) return fail("owner_required");
+          if (!profile) return fail("active_profile_required");
           const index = state.products.findIndex((entry) => entry.record.id === args.p_product_id);
           if (index < 0) return fail("product_not_found");
           const product = state.products[index];
-          const hasHistory = (state.soldProductIds ?? []).includes(product.record.id) || state.purchases.some((entry) => entry.product_id === product.record.id);
+          const hasHistory = (state.soldProductIds ?? []).includes(product.record.id) || state.purchases.some((entry) => entry.product_id === product.record.id)
+            || Object.keys(state.stock).some((key) => key.endsWith(`|${product.record.id}`));
           if (hasHistory) {
             product.record.is_active = false;
             product.record.updated_at = new Date().toISOString();

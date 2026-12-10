@@ -81,7 +81,7 @@ export function ProductsPage() {
       }
       const { data, error } = await supabase.rpc("delete_product", { p_product_id: id });
       if (error) throw error;
-      return data === "deleted" ? "Product deleted." : "Product has sales or purchase history, so it was archived instead of deleted.";
+      return data === "deleted" ? "Product deleted." : "Product has history or stock, so it was archived instead of deleted.";
     },
     onSuccess: async (message) => { closeAction(); setNotice(message); await refresh(); },
     onError: (error) => setActionError(publicError(error, "The change could not be saved. Try again.")),
@@ -167,13 +167,11 @@ export function ProductsPage() {
           </>}
           {action.kind === "delete" && <>
             <span className="dialog-icon"><Trash2 size={21} /></span><h2 id="product-dialog-title">Delete product</h2>
-            <p>{action.product.has_history
-              ? `${action.product.name} has sales or purchase history. It will be archived: hidden from sales and alerts, with its records kept. You can restore it later.`
-              : `${action.product.name} has no history and will be permanently deleted.`}</p>
+            <p>{action.product.name} will be removed for every branch. Products with sales, purchase, transfer or stock history are archived instead of permanently deleted.</p>
           </>}
           {actionError && <p className="form-error" role="alert">{actionError}</p>}
           <button className={`button button--primary button--wide`} disabled={actionMutation.isPending}>
-            {actionMutation.isPending ? "Saving…" : action.kind === "delete" ? (action.product.has_history ? "Archive product" : "Delete product") : "Save changes"}
+            {actionMutation.isPending ? "Saving…" : action.kind === "delete" ? "Delete or archive product" : "Save changes"}
           </button>
         </form>
       </div>}
@@ -192,9 +190,9 @@ export function ProductsPage() {
                 <td>{Number(product.quantity)} {product.unit_abbreviation}</td>
                 <td><span className={`table-status ${product.is_active ? "completed" : "reversed"}`}>{product.is_active ? "Active" : "Archived"}</span></td>
                 <td><div className="row-actions">
-                  {product.is_active && isOwner && <button className="table-link" onClick={() => openAction("price", product)}><Tag size={13} /> Price</button>}
+                  {product.is_active && <button className="table-link" onClick={() => openAction("price", product)}><Tag size={13} /> Price</button>}
                   {product.is_active && <button className="table-link" onClick={() => openAction("stock", product)}><Boxes size={13} /> Stock</button>}
-                  {isOwner && product.is_active && <button className="table-link table-link--danger" onClick={() => openAction("delete", product)}>{product.has_history ? <Archive size={13} /> : <Trash2 size={13} />} Delete</button>}
+                  {product.is_active && <button className="table-link table-link--danger" onClick={() => openAction("delete", product)}>{product.has_history ? <Archive size={13} /> : <Trash2 size={13} />} Delete</button>}
                   {isOwner && !product.is_active && <button className="table-link" disabled={restoreMutation.isPending} onClick={() => restoreMutation.mutate(product.product_id)}><RotateCcw size={13} /> Restore</button>}
                 </div></td>
               </tr>;

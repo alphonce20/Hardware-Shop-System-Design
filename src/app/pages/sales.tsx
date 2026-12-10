@@ -7,12 +7,14 @@ import { EmptyState, PageIntro, QueryError } from "../shared";
 import { useWorkspace } from "../workspace-context";
 
 export function SalesPage() {
-  const { branches } = useWorkspace();
+  const { branches, selectedBranchId } = useWorkspace();
   const salesQuery = useQuery({
-    queryKey: ["sales"],
+    queryKey: ["sales", selectedBranchId],
     queryFn: async () => {
       if (!supabase) return [];
-      const { data, error } = await supabase.from("sales").select("id, receipt_number, total_amount, amount_collected, credit_amount, created_at, status, branch_id").order("created_at", { ascending: false }).limit(100);
+      let query = supabase.from("sales").select("id, receipt_number, total_amount, amount_collected, credit_amount, created_at, status, branch_id");
+      if (selectedBranchId) query = query.eq("branch_id", selectedBranchId);
+      const { data, error } = await query.order("created_at", { ascending: false }).limit(100);
       if (error) throw error;
       return data as SaleRecord[];
     },

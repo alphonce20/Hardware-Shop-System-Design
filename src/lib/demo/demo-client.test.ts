@@ -109,7 +109,7 @@ describe("demo backend", () => {
 
     const created = await client.rpc("create_product", {
       p_branch_id: "branch-kariakoo", p_name: "Temp Item", p_sku: "TMP-1", p_unit_name: "Piece", p_unit_abbreviation: "pc",
-      p_retail_price: 100, p_wholesale_price: 90, p_initial_quantity: 1, p_min_stock: 0, p_unit_cost: 50,
+      p_retail_price: 100, p_wholesale_price: 90, p_initial_quantity: 0, p_min_stock: 0, p_unit_cost: 50,
     });
     expect((await client.rpc("delete_product", { p_product_id: created.data })).data).toBe("deleted");
     expect((await catalog()).some((row) => row.sku === "TMP-1")).toBe(false);
@@ -120,17 +120,49 @@ describe("demo backend", () => {
     expect((await catalog()).find((row) => row.sku === "CEM-50")!.is_active).toBe(true);
   });
 
-  it("limits operators to their own branch stock and blocks price and delete", async () => {
+  it("limits operators to their own branch stock while allowing product maintenance", async () => {
     await signIn("operator@demo.test");
     const rows = (await client.rpc("get_product_catalog", { p_branch_id: null })).data as Array<Record<string, any>>;
     const product = rows[0];
     expect(product.unit_cost).toBeNull();
-    expect((await client.rpc("update_product_price", { p_product_id: product.product_id, p_retail_price: 1, p_wholesale_price: 1 })).error?.message).toBe("owner_required");
-    expect((await client.rpc("delete_product", { p_product_id: product.product_id })).error?.message).toBe("owner_required");
+    const stock = (await client.rpc("get_cross_branch_stock", {})).data as Array<{ location_name: string; location_type: string }>;
+    expect(stock.length).toBeGreaterThan(0);
+    expect(new Set(stock.map((row) => row.location_type))).toEqual(new Set(["branch"]));
+    expect(new Set(stock.map((row) => row.location_name)).size).toBe(1);
+    expect((await client.rpc("update_product_price", { p_product_id: product.product_id, p_retail_price: 1, p_wholesale_price: 1 })).error).toBeNull();
     const own = await client.rpc("adjust_stock", { p_branch_id: "branch-mbezi", p_product_id: product.product_id, p_new_quantity: 4, p_reason: "Recount", p_client_transaction_id: "op-1" });
     expect(own.error).toBeNull();
     const after = (await client.rpc("get_product_catalog", { p_branch_id: "branch-mbezi" })).data as Array<Record<string, any>>;
     expect(Number(after.find((row) => row.product_id === product.product_id)!.quantity)).toBe(4);
+    expect((await client.rpc("delete_product", { p_product_id: product.product_id })).error).toBeNull();
+  });
+
+  it("limits operator debt visibility and repayments to their own branch", async () => {
+    await signIn("owner@demo.test");
+    const allDebts = (await client.from("customer_debts").select()).data as Array<{ customer_id: string; branch_id: string; outstanding_amount: string }>;
+    expect(new Set(allDebts.map((debt) => debt.branch_id)).size).toBeGreaterThan(1);
+    await signIn("operator@demo.test");
+    const debts = (await client.from("customer_debts").select()).data as typeof allDebts;
+    expect(debts.length).toBeGreaterThan(0);
+    expect(new Set(debts.map((debt) => debt.branch_id))).toEqual(new Set(["branch-kariakoo"]));
+    const otherDebt = allDebts.find((debt) => debt.branch_id !== "branch-kariakoo" && !debts.some((own) => own.customer_id === debt.customer_id));
+    expect(otherDebt).toBeDefined();
+    const result = await client.rpc("record_scoped_debt_repayment", {
+      p_customer_id: otherDebt!.customer_id, p_branch_id: "branch-mbezi", p_debt_branch_id: "branch-mbezi",
+      p_amount: 1, p_method: "cash", p_client_transaction_id: "other-branch-repayment",
+    });
+    expect(result.error?.message).toBe("repayment_exceeds_outstanding_debt");
+    const editOther = await client.rpc("update_customer_details", {
+      p_customer_id: otherDebt!.customer_id, p_full_name: "Other branch", p_phone: null, p_email: null,
+    });
+    expect(editOther.error?.message).toBe("customer_not_found");
+    const editOwn = await client.rpc("update_customer_details", {
+      p_customer_id: debts[0].customer_id, p_full_name: "Updated customer", p_phone: "+255 699 999 991", p_email: null,
+    });
+    expect(editOwn.error).toBeNull();
+    const updated = (await client.from("customers").select().eq("id", debts[0].customer_id)).data[0];
+    expect(updated.full_name).toBe("Updated customer");
+    expect(updated.phone_normalized).toBe("+255699999991");
   });
 
   it("lets operators add products without seeing or setting cost, but not manage suppliers", async () => {

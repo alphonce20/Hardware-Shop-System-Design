@@ -355,6 +355,10 @@ export interface Database {
         Args: { p_full_name: string; p_phone?: string | null; p_email?: string | null };
         Returns: string;
       };
+      update_customer_details: {
+        Args: { p_customer_id: string; p_full_name: string; p_phone: string | null; p_email: string | null };
+        Returns: undefined;
+      };
       list_signup_branches: {
         Args: Record<string, never>;
         Returns: Array<{ id: string; name: string }>;
@@ -422,6 +426,17 @@ export interface Database {
           p_amount: number;
           p_method: SettlementMethod;
           p_client_transaction_id: string;
+        };
+        Returns: string;
+      };
+      record_scoped_debt_repayment: {
+        Args: {
+          p_customer_id: string;
+          p_branch_id: string | null;
+          p_amount: number;
+          p_method: SettlementMethod;
+          p_client_transaction_id: string;
+          p_debt_branch_id: string | null;
         };
         Returns: string;
       };

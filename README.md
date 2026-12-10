@@ -10,13 +10,13 @@ Wholesale sales are not offered in the POS: the existing sale function uses reta
 
 The existing sale function does not verify the displayed price snapshot against the price used at commit, and retry handling for interrupted transactions requires further work and concurrency testing. Check sales history before retrying an unconfirmed sale. Financial journals, inventory costing, access policies, bootstrap and the existing database functions require comprehensive database and security testing before any deployment.
 
-The current product delete function can permanently remove stock-movement records for products without sales or purchases. Do not delete products with stock history until that behavior is corrected and tested. Password-reset emails can be sent, but a password-update screen is not implemented.
+Products with sales, purchase, stock movement or transfer history are archived instead of deleted. Password-reset emails can be sent, but a password-update screen is not implemented.
 
 ## Database setup
 
 The app uses Supabase only; if its configuration is missing it displays a setup notice instead of loading sample data. The old demo backend remains only as a test fixture and is not imported by the app. Existing browser-local demo data is no longer accessed by the app; clearing the site's browser storage removes it.
 
-The database schema is provided by the seven ordered files in `supabase/migrations/`:
+The database schema is provided by the ordered files in `supabase/migrations/`:
 
 1. `20261202000000_foundation.sql` — core organization, product, inventory, and sales schema.
 2. `20261203000000_signup_suppliers_alerts.sql` — operator sign-up and approval, suppliers and purchases, stock thresholds, and product creation.
@@ -25,6 +25,8 @@ The database schema is provided by the seven ordered files in `supabase/migratio
 5. `20261206000000_owner_invites_email_product_warehouse.sql` — email-based Owner invitations and warehouse-first product creation.
 6. `20261207000000_account_access_stock_madeni.sql` — Owner invite and operator sign-in fixes (emails auto-confirmed on approval), immediate branch stock on dispatch, profile editing, and owner-added Madeni.
 7. `20261208000000_confirm_previously_approved_operators.sql` — confirms emails for active operators approved before the preceding migration.
+8. `20261211000000_financial_control_upgrade.sql` — financial controls and branch-scoped debt visibility.
+9. `20261212000000_scope_inventory.sql` — branch-scoped inventory and repayments, and operator product maintenance.
 
 Supabase's SQL Editor does not automatically discover local migration files. Use the Supabase CLI from the repository root so it reads `supabase/migrations/`. After installing the CLI and authenticating, link the project and check migration status before applying pending migrations:
 
@@ -58,6 +60,8 @@ Use an isolated, new Supabase project for testing. From the repository root, lin
 An Owner can create another Owner under **Team & approvals → Add Owner** with a name, username, email and password. Sign-up must be enabled and the latest migrations applied. The app verifies the new login and membership without replacing the current Owner's session. Share passwords securely; the app does not yet provide a password-change screen. If creation cannot be verified, check the team list before retrying.
 
 To enter an existing customer debt, open **Customers & Madeni**, register the customer if needed, and select **Add Madeni** on their row. The amount and branch are entered in the dialog; only Owners can add manual debt.
+
+The Owner's branch selector filters sales, customer debt balances, and expenses. Branch operators see only their own branch's stock and debt balances, and may edit the details of customers who owe their branch. Customer details are shared across branches. Product price changes and deletions affect the shared catalog across every branch. Customer deletion and deletion of outstanding debts are not implemented.
 
 ## Vercel and Supabase
 

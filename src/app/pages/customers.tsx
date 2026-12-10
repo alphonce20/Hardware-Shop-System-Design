@@ -14,6 +14,10 @@ export function CustomersPage() {
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
+  const [editing, setEditing] = useState<CustomerRecord | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editPhone, setEditPhone] = useState("");
+  const [editEmail, setEditEmail] = useState("");
   const [repayment, setRepayment] = useState<{ id: string; name: string } | null>(null);
   const [repaymentAmount, setRepaymentAmount] = useState("");
   const [repaymentMethod, setRepaymentMethod] = useState<SettlementMethod>("cash");
@@ -34,10 +38,12 @@ export function CustomersPage() {
     },
   });
   const debtsQuery = useQuery({
-    queryKey: ["customer-debts"],
+    queryKey: ["customer-debts", selectedBranchId],
     queryFn: async () => {
       if (!supabase) return [];
-      const { data, error } = await supabase.from("customer_debts").select("id, organization_id, customer_id, branch_id, sale_id, original_amount, outstanding_amount, due_date, created_at").gt("outstanding_amount", 0).order("created_at");
+      let query = supabase.from("customer_debts").select("id, organization_id, customer_id, branch_id, sale_id, original_amount, outstanding_amount, due_date, created_at").gt("outstanding_amount", 0).order("created_at");
+      if (selectedBranchId) query = query.eq("branch_id", selectedBranchId);
+      const { data, error } = await query;
       if (error) throw error;
       return data as CustomerDebtRecord[];
     },
@@ -56,17 +62,32 @@ export function CustomersPage() {
     onSuccess: async () => { setShowForm(false); setFullName(""); setPhone(""); setEmail(""); setError(null); await refresh(); },
     onError: (reason) => setError(publicError(reason, "Customer could not be registered. Check the phone number and try again.")),
   });
+  const updateCustomer = useMutation({
+    mutationFn: async () => {
+      if (!supabase || !editing) throw new Error("Select a customer.");
+      const { error: updateError } = await supabase.rpc("update_customer_details", {
+        p_customer_id: editing.id,
+        p_full_name: editName.trim(),
+        p_phone: editPhone.trim() || null,
+        p_email: editEmail.trim() || null,
+      });
+      if (updateError) throw updateError;
+    },
+    onSuccess: async () => { setEditing(null); setError(null); await refresh(); },
+    onError: (reason) => setError(publicError(reason, "Customer details could not be updated.")),
+  });
   const recordRepayment = useMutation({
     mutationFn: async () => {
       if (!supabase || !repayment) throw new Error("Select a customer.");
       const amount = parseTzsInput(repaymentAmount);
       if (!amount || Number(amount) <= 0) throw new Error("Enter a valid repayment amount.");
-      const { error: repaymentError } = await supabase.rpc("record_debt_repayment", {
+      const { error: repaymentError } = await supabase.rpc("record_scoped_debt_repayment", {
         p_customer_id: repayment.id,
         p_branch_id: profile.role === "owner" ? selectedBranchId ?? branches[0]?.id ?? null : profile.branch_id,
         p_amount: Number(amount),
         p_method: repaymentMethod,
         p_client_transaction_id: crypto.randomUUID(),
+        p_debt_branch_id: selectedBranchId,
       });
       if (repaymentError) throw repaymentError;
     },
@@ -102,7 +123,7 @@ export function CustomersPage() {
 
   return (
     <>
-      <PageIntro eyebrow="SHARED CUSTOMER LEDGER" title="Customers & Madeni" description="Debt is shared across branches. Repayments are recorded after external receipt and allocated to the oldest outstanding debt."
+      <PageIntro eyebrow="CUSTOMER LEDGER" title="Customers & Madeni" description="Balances reflect the selected branch. Repayments are recorded after external receipt."
         actions={<button className="button button--primary" onClick={() => setShowForm((open) => !open)}><Plus size={17} /> Register customer</button>} />
       {error && !newDebt && <QueryError message={error} />}
       {(customersQuery.isError || debtsQuery.isError) && <QueryError />}
@@ -113,6 +134,18 @@ export function CustomersPage() {
           <label className="field"><span>Email (optional)</span><input type="email" value={email} onChange={(event) => setEmail(event.target.value)} /></label></div>
         <button className="button button--primary" disabled={createCustomer.isPending}>{createCustomer.isPending ? "Saving…" : "Save customer"}</button>
       </form>}
+      {editing && <div className="modal-backdrop" role="presentation" onClick={() => setEditing(null)}>
+        <form className="dialog-card" role="dialog" aria-modal="true" aria-labelledby="edit-customer-title"
+          onClick={(event) => event.stopPropagation()} onSubmit={(event) => { event.preventDefault(); setError(null); updateCustomer.mutate(); }}>
+          <button type="button" className="dialog-close icon-button" onClick={() => setEditing(null)} aria-label="Close"><X size={17} /></button>
+          <h2 id="edit-customer-title">Edit customer</h2><p>Customer details are shared across branches.</p>
+          <label className="field"><span>Full name</span><input required minLength={2} maxLength={160} value={editName} onChange={(event) => setEditName(event.target.value)} /></label>
+          <label className="field"><span>Phone number</span><input inputMode="tel" value={editPhone} onChange={(event) => setEditPhone(event.target.value)} /></label>
+          <label className="field"><span>Email</span><input type="email" value={editEmail} onChange={(event) => setEditEmail(event.target.value)} /></label>
+          {error && <p className="form-error" role="alert">{error}</p>}
+          <button className="button button--primary button--wide" disabled={updateCustomer.isPending}>{updateCustomer.isPending ? "Saving…" : "Save changes"}</button>
+        </form>
+      </div>}
       {newDebt && <div className="modal-backdrop" role="presentation" onClick={() => setNewDebt(null)}>
         <section className="dialog-card" role="dialog" aria-modal="true" aria-labelledby="debt-dialog-title" onClick={(event) => event.stopPropagation()}>
           <button className="dialog-close icon-button" onClick={() => setNewDebt(null)} aria-label="Close"><X size={17} /></button>
@@ -137,12 +170,13 @@ export function CustomersPage() {
         </section>
       </div>}
       <section className="surface-card table-card">
-        <div className="surface-heading"><div><h2>Customer accounts</h2><p>Madeni balances are shared across all branches.</p></div><span className="record-count">{customers.length} customers</span></div>
+        <div className="surface-heading"><div><h2>Customer accounts</h2><p>{selectedBranchId ? "Showing Madeni for the selected branch." : "Showing Madeni across all branches."}</p></div><span className="record-count">{customers.length} customers</span></div>
         {customersQuery.isPending || debtsQuery.isPending ? <div className="skeleton table-skeleton" /> : customers.length ? (
           <div className="table-scroll"><table><thead><tr><th>Customer</th><th>Phone</th><th>Outstanding</th><th>Action</th></tr></thead><tbody>
             {customers.map((customer) => <tr key={customer.id}><td><strong>{customer.full_name}</strong></td><td>{customer.phone_normalized ?? "—"}</td>
               <td>{formatTzs(debtTotals.get(customer.id) ?? 0)}</td>
               <td>{(debtTotals.get(customer.id) ?? 0) > 0 ? <button className="table-link" onClick={() => setRepayment({ id: customer.id, name: customer.full_name })}>Record repayment</button> : <span className="muted">No debt</span>}
+                {(profile.role === "owner" || (debtTotals.get(customer.id) ?? 0) > 0) && <> <button className="table-link" onClick={() => { setError(null); setEditName(customer.full_name); setEditPhone(customer.phone_normalized ?? ""); setEditEmail(customer.email ?? ""); setEditing(customer); }}>Edit</button></>}
                 {profile.role === "owner" && <> <button className="table-link" onClick={() => { setError(null); setDebtTransactionId(crypto.randomUUID()); setNewDebt({ id: customer.id, name: customer.full_name }); }}>Add Madeni</button></>}</td>
             </tr>)}
           </tbody></table></div>
